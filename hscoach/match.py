@@ -93,6 +93,7 @@ class Match:
     decisions: list = field(default_factory=list)        # [lethal.Decision], one per choice I had
     won_on_my_turn: bool = False
     saved_turns: set = field(default_factory=set)        # turns when Ice Block etc. triggered
+    final_health: tuple = (0, 0)                         # (mine, enemy) when the match ended
     # (what I did, damage we predicted, damage the enemy hero really took)
     damage_checks: list = field(default_factory=list)
 
@@ -384,6 +385,7 @@ def parse(raw):
         mulligan=rec.mulligan(), decisions=rec.decisions,
         won_on_my_turn=rec.won_on_my_turn, saved_turns=rec.saved_turns,
         damage_checks=rec.damage_checks,
+        final_health=(max(rec._health(me.hero), 0), max(rec._health(opp.hero), 0)),
     )
 
 

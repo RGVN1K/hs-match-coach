@@ -1,5 +1,6 @@
 # Match logs contain real players' BattleTags: never commit them.
 data/
+reports/
 *.log
 *.hdtreplay
 paths.json

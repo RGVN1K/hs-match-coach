@@ -7,6 +7,11 @@ opponent's deck.
 It never clicks, never plays, and never touches the game's memory or network traffic. It only
 reads text files after the match.
 
+![Match report: health of both players by turn, a missed lethal of 15 damage against 14 health, and the board at that moment](docs/report.png)
+
+*A match I lost. On turn 9 the enemy had 14 health and I had 15 damage, but I used part of it on
+minions. Reports are single HTML files that open in any browser.*
+
 ## What works today
 
 | Step | Status |
@@ -27,6 +32,9 @@ python coach.py report "D:/Games/Battlenet/Hearthstone/Logs/Hearthstone_2026_11_
 
 # one match saved by Hearthstone Deck Tracker
 python coach.py report "path/to/match.hdtreplay"
+
+# the same as a visual page, like the picture above
+python coach.py report "path/to/match.hdtreplay" --html reports/match.html
 
 # every saved match -> matches.csv, opponent_cards.csv and mulligans.csv in data/
 python coach.py dataset "%APPDATA%/HearthstoneDeckTracker/Replays"
@@ -53,7 +61,7 @@ The log does not describe the board. It is a stream of changes such as
 
 - `sources.py` finds matches on disk and splits a session into single matches
 - `match.py` rebuilds a match
-- `report.py` prints it
+- `report.py` prints it, `visual.py` turns it into a web page
 - `dataset.py` converts many matches into CSV
 - `predict.py` guesses the rest of the opponent's deck
 - `evaluate.py` measures the guesses
@@ -140,4 +148,7 @@ so the real number is higher. Special minion effects can still surprise it.
 ## Privacy
 
 Logs contain other players' BattleTags. They are ignored by git, the CSV files use hashed ids,
-and the test match has names and account ids replaced.
+and the test match has names and account ids replaced. Visual reports never include the opponent's
+name.
+
+The report font is Barlow, under the SIL Open Font License (`hscoach/assets/FONT-LICENSE.txt`).

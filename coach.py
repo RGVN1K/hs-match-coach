@@ -1,6 +1,6 @@
 """Command line entry point.
 
-python coach.py report  <replay file | session folder> [--game N] [--save FILE]
+python coach.py report  <replay file | session folder> [--game N] [--save FILE | --html FILE]
 python coach.py dataset <HDT Replays folder> [--out data]
 python coach.py evaluate [--data data]
 python coach.py lethal  <HDT Replays folder> [--out data]
@@ -12,6 +12,7 @@ from pathlib import Path
 from hscoach import dataset, evaluate, predict, scan, sources
 from hscoach.match import MatchError, parse
 from hscoach.report import guess_by_turn, render
+from hscoach.visual import render_html
 
 
 def main():
@@ -22,6 +23,7 @@ def main():
     r.add_argument("--game", type=int, default=-1,
                    help="which match of a session folder (1 = first, default = last)")
     r.add_argument("--save", help="write to a file instead of the screen")
+    r.add_argument("--html", metavar="FILE", help="write a visual report you can open in a browser")
     r.add_argument("--data", default="data",
                    help="folder made by `dataset`; adds deck guesses when it exists")
     k = sub.add_parser("lethal", help="find missed lethals in all saved replays")
@@ -61,6 +63,11 @@ def main():
         if ((Path(args.data) / "matches.csv").exists()
                 and (match.format, match.game_type) == ("STANDARD", "RANKED")):
             guesses = guess_by_turn(match, predict.load_decks(args.data))
+        if args.html:
+            Path(args.html).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.html).write_text(render_html(match, guesses), encoding="utf-8")
+            print(f"Saved to {args.html}")
+            return
         text = render(match, guesses)
     except (MatchError, FileNotFoundError, IndexError) as e:
         sys.exit(f"Could not read that match: {e}")

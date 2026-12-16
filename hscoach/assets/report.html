@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Match review</title>
+<style>
+@font-face{font-family:Barlow;font-weight:400;src:url(data:font/woff2;base64,{{font400}}) format("woff2")}
+@font-face{font-family:Barlow;font-weight:600;src:url(data:font/woff2;base64,{{font600}}) format("woff2")}
+:root{color-scheme:light;--ground:#f4f7f6;--felt:#dfe9e6;--panel:#fff;--ink:#12302b;--soft:#52706a;
+ --rule:#c5d4d0;--me:#257de0;--opp:#f47230;--bad:#c42f30;--badwash:#fbe9e7;--good:#006c10}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--ground:#13211f;--felt:#1d302d;--panel:#2a433e;
+ --ink:#e9f2ef;--soft:#9db6b0;--rule:#35504b;--me:#338ced;--opp:#e76624;--bad:#ff8a80;--badwash:#3a2020;--good:#54c765}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:400 17px/1.45 Barlow,"Segoe UI",sans-serif}
+main{max-width:1120px;margin:0 auto;padding:40px 24px 64px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.08;font-weight:600;letter-spacing:-.01em;max-width:22ch;text-wrap:balance}
+.lede{margin-top:12px;font-size:20px;color:var(--soft);max-width:78ch}
+h2{font-size:27px;line-height:1.2;font-weight:600}
+h3{font-size:17px;font-weight:600;margin-bottom:8px}
+.soft{color:var(--soft)}
+.chart{margin-top:32px;position:relative}
+.legend{display:flex;gap:20px;flex-wrap:wrap;align-items:center;margin-bottom:4px}
+.legend i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:7px;vertical-align:middle}
+svg{display:block;width:100%;height:auto;overflow:visible}
+svg text{font:400 15px Barlow,"Segoe UI",sans-serif;fill:var(--soft)}
+svg .strong{font-weight:600;fill:var(--ink)}
+.col{cursor:pointer}
+.col rect{fill:transparent}
+.col:hover rect,.col.on rect{fill:var(--felt)}
+.col:focus{outline:none}
+.col:focus-visible rect{stroke:var(--ink);stroke-width:2}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--ground);padding:7px 11px;border-radius:5px;
+ font-size:15px;line-height:1.35;opacity:0;transform:translate(-50%,-100%);white-space:nowrap}
+.turnhead{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-top:28px;padding-top:24px;border-top:2px solid var(--ink)}
+.turnhead nav{margin-left:auto;display:flex;gap:8px}
+button{font:600 16px Barlow,"Segoe UI",sans-serif;color:var(--ink);background:none;border:1.5px solid var(--rule);
+ border-radius:5px;padding:7px 14px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--ink)}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--me);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+.missed{margin-top:20px;background:var(--badwash);padding:20px 22px 22px;border-radius:3px}
+.missed h3{font-size:21px;color:var(--bad);margin:0 0 4px}
+.bar{position:relative;display:flex;gap:2px;margin:46px 0 6px;height:58px}
+.hit{background:var(--me);color:#fff;display:flex;align-items:center;padding-left:9px;font-weight:600;font-size:20px;min-width:0}
+.hit:last-of-type{border-radius:0 4px 4px 0}
+.line{position:absolute;top:-12px;bottom:-12px;width:3px;background:var(--opp)}
+.line span{position:absolute;bottom:100%;right:-2px;white-space:nowrap;font-weight:600;font-size:16px;padding-bottom:2px}
+.hits{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:2px 20px;margin:18px 0 0;padding:0;list-style:none}
+.hits li{display:flex;justify-content:space-between;border-bottom:1px solid var(--rule);padding:3px 0}
+.hits b{font-weight:600}
+.table{margin-top:20px;background:var(--felt);border-radius:22px;padding:18px 20px}
+.side{display:flex;gap:10px;flex-wrap:wrap;align-items:stretch;min-height:74px}
+.side+.side{border-top:1px solid var(--rule);margin-top:14px;padding-top:14px}
+.who{width:74px;flex:none;align-self:center;font-weight:600;line-height:1.2}
+.who small{display:block;font-weight:400;font-size:15px;color:var(--soft)}
+.minion{background:var(--panel);border-radius:12px 12px 4px 4px;width:118px;padding:9px 10px 6px;display:flex;flex-direction:column;
+ justify-content:space-between;font-size:15px;line-height:1.2;border-bottom:3px solid var(--c)}
+.minion div{display:flex;justify-content:space-between;font-weight:600;font-size:19px;margin-top:6px}
+.empty{align-self:center;color:var(--soft)}
+.hands{display:grid;grid-template-columns:1fr 1fr;gap:20px 36px;margin-top:22px}
+.cards{display:flex;flex-wrap:wrap;gap:6px}
+.card{border:1.5px solid var(--rule);border-radius:4px;padding:3px 9px 3px 4px;font-size:16px;display:flex;gap:7px;align-items:center}
+.card b{font-weight:600;min-width:24px;text-align:center;background:var(--felt);border-radius:3px}
+.back{border:1.5px solid var(--rule);border-radius:4px;background:var(--felt);padding:7px 9px;font-size:15px;min-width:46px;text-align:center;line-height:1.15}
+.two{display:grid;grid-template-columns:1.15fr 1fr;gap:28px 36px;margin-top:30px}
+ol{margin:0 0 16px;padding:0;list-style:none}
+ol li{padding:3px 0 3px 12px;border-left:3px solid var(--c)}
+ol li.quiet{color:var(--soft)}
+.g{display:grid;grid-template-columns:minmax(0,1fr) 110px 42px 62px;gap:10px;align-items:center;padding:4px 0}
+.g .track{height:9px;background:var(--felt);border-radius:0 4px 4px 0}
+.g .fill{height:100%;background:var(--opp);border-radius:0 4px 4px 0}
+.g em{font-style:normal;white-space:nowrap;color:var(--good);font-weight:600}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+details{margin-top:14px;border-top:1px solid var(--rule);padding-top:12px}
+summary{cursor:pointer;font-weight:600}
+.after{margin-top:40px}
+table{border-collapse:collapse;margin-top:10px;font-variant-numeric:tabular-nums}
+td,th{text-align:left;padding:4px 22px 4px 0;border-bottom:1px solid var(--rule);font-weight:400}
+th{font-weight:600}
+.scroll{overflow-x:auto}
+@media (max-width:760px){main{padding:28px 16px 48px}.two,.hands{grid-template-columns:1fr}.who{width:100%}.minion{width:calc(50% - 5px)}
+ .g{grid-template-columns:minmax(0,1fr) 56px 36px 62px}.turnhead nav{margin-left:0;width:100%}.hit{font-size:16px;padding-left:5px}}
+</style>
+</head>
+<body>
+<main>
+ <h1 id="title"></h1>
+ <p class="lede" id="lede"></p>
+ <section class="chart" aria-label="Health at the start of each of my turns">
+  <div class="legend"><span><i style="background:var(--me)"></i>My health</span><span><i style="background:var(--opp)"></i>Enemy health</span>
+   <span class="soft">Health and armor at the start of my turns. Pick a turn to open it.</span></div>
+  <div id="plot"></div><div class="tip" id="tip"></div>
+ </section>
+ <section id="turn" aria-live="polite"></section>
+ <section class="after" id="after"></section>
+</main>
+<script id="data" type="application/json">{{data}}</script>
+<script>
+const D = JSON.parse(document.getElementById("data").textContent);
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const won = D.result === "WON", misses = D.rounds.filter(r => r.missed);
+const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+let current = misses.length ? misses[0].turn : D.turns;
+
+function head() {
+  const m = misses[0] && misses[0].missed;
+  document.title = `${D.me} vs ${D.opp}, ${D.date}`;
+  $("title").textContent = m
+    ? (won ? `Won, but it could have ended on turn ${misses[0].turn}` : `Lost a match that was won on turn ${misses[0].turn}`)
+    : `${won ? "Won" : D.result === "LOST" ? "Lost" : "Drew"} in ${plural(D.turns, "turn")}, no missed lethal found`;
+  $("lede").textContent = `${D.me} against ${D.opp}, ${D.first ? "going first" : "going second"}. ${D.mode}, ${D.date}.`
+    + (D.deck ? ` Deck: ${D.deck}.` : "");
+}
+
+function plot() {
+  const pts = D.rounds.filter(r => r.myHealth !== undefined)
+    .map(r => ({t: r.turn, label: r.turn, me: r.myHealth, opp: r.oppHealth, missed: r.missed}));
+  pts.push({t: null, label: "End", me: D.final[0], opp: D.final[1]});
+  const W = Math.max($("plot").clientWidth, 300), H = W < 600 ? 230 : 270, L = 34, R = 86, T = 34, B = 30;
+  const top = Math.ceil(Math.max(30, ...pts.flatMap(p => [p.me, p.opp])) / 10) * 10;
+  const step = (W - L - R) / Math.max(pts.length - 1, 1), half = Math.min(step / 2, 40);
+  const x = i => L + i * step, y = v => T + (H - T - B) * (1 - v / top);
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="group">`;
+  pts.forEach((p, i) => { if (p.t) s += `<g class="col ${p.t === current ? "on" : ""}" data-t="${p.t}" data-i="${i}" tabindex="0" role="button"
+    aria-label="Turn ${p.t}: me ${p.me}, enemy ${p.opp}${p.missed ? ", missed lethal" : ""}">
+    <rect x="${x(i) - half}" y="${T - 28}" width="${half * 2}" height="${H - T + 26}" rx="4"/></g>`; });
+  const grid = top > 60 ? Math.ceil(top / 40) * 10 : 10;
+  for (let v = 0; v <= top; v += grid) s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--rule)" pointer-events="none"/>
+    <text x="${L - 10}" y="${y(v) + 5}" text-anchor="end">${v}</text>`;
+  const every = Math.ceil(26 / step);
+  pts.forEach((p, i) => { if (!p.t || i % every === 0 || p.missed) s += `<text class="${p.t === current ? "strong" : ""}" x="${x(i)}" y="${H - 6}" text-anchor="middle" pointer-events="none">${p.label}</text>`; });
+  for (const k of ["me", "opp"]) {
+    s += `<path d="${pts.map((p, i) => (i ? "L" : "M") + x(i) + " " + y(p[k])).join("")}" fill="none" stroke="var(--${k})" stroke-width="2" stroke-linejoin="round" pointer-events="none"/>`;
+    pts.forEach((p, i) => s += `<circle cx="${x(i)}" cy="${y(p[k])}" r="4.5" fill="var(--${k})" stroke="var(--ground)" stroke-width="2" pointer-events="none"/>`);
+  }
+  const e = pts[pts.length - 1]; let a = y(e.me), b = y(e.opp);
+  if (Math.abs(a - b) < 18) { const mid = (a + b) / 2, up = a <= b ? -1 : 1; a = mid + up * 9; b = mid - up * 9; }
+  s += `<text class="strong" x="${x(pts.length - 1) + 12}" y="${a + 5}">Me ${e.me}</text><text class="strong" x="${x(pts.length - 1) + 12}" y="${b + 5}">Enemy ${e.opp}</text>`;
+  pts.forEach((p, i) => { if (p.missed) s += `<g pointer-events="none"><path d="M${x(i) - 8} ${T - 24}h16l-8 13z" fill="var(--bad)"/>
+    ${step > 70 || misses.length === 1 ? `<text x="${x(i) - 14}" y="${T - 12}" text-anchor="end" style="fill:var(--bad);font-weight:600">Missed lethal</text>` : ""}</g>`; });
+  $("plot").innerHTML = s + "</svg>";
+  document.querySelectorAll(".col").forEach(g => {
+    const p = pts[+g.dataset.i], show = () => { const t = $("tip"), k = $("plot").clientWidth / W;
+      t.textContent = `Turn ${p.t}: me ${p.me}, enemy ${p.opp}`; t.style.opacity = 1;
+      t.style.left = Math.min(Math.max(x(+g.dataset.i) * k, 90), $("plot").clientWidth - 90) + "px";
+      t.style.top = $("plot").offsetTop + y(Math.max(p.me, p.opp)) * k - 12 + "px"; };
+    g.onmouseenter = g.onfocus = show; g.onmouseleave = g.onblur = () => $("tip").style.opacity = 0;
+    g.onclick = () => go(+g.dataset.t);
+    g.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(+g.dataset.t); } };
+  });
+}
+
+const VERB = {draw: "Drew", play: "Played", power: "Hero power", attack: "Attacked with", rewind: "Rewind:"};
+const act = (e, c) => `<li class="${e.kind === "draw" ? "quiet" : ""}" style="--c:var(--${c})">${VERB[e.kind]} ${esc(e.card)}${e.target ? `, target ${esc(e.target)}` : ""}</li>`;
+const list = (title, ev, c) => `<h3>${title}</h3>` + (ev.length ? `<ol>${ev.map(e => act(e, c)).join("")}</ol>` : `<p class="soft" style="margin-bottom:16px">Nothing.</p>`);
+const board = (ms, c, who, hp) => `<div class="side" style="--c:var(--${c})"><div class="who">${who}<small>${hp} health</small></div>` +
+  (ms.length ? ms.map(m => `<div class="minion">${esc(m.name)}<div><span>${m.atk}</span><span>${m.hp}</span></div></div>`).join("") : `<span class="empty">No minions</span>`) + `</div>`;
+const ORIGIN = {coin: "Coin", kept: "kept", replaced: "start", created: "created", drawn: "drawn"};
+const back = h => `<div class="back" title="${h.turn ? "In hand since turn " + h.turn : "Opening hand"}">${h.turn ? "T" + h.turn : "T0"}<br><span class="soft">${ORIGIN[h.origin] || ""}</span></div>`;
+
+function missed(m) {
+  const scale = Math.max(m.damage, m.health);
+  return `<div class="missed"><h3>&#9660; Missed lethal: ${m.damage} damage against ${m.health} health</h3>
+   <p>${m.before.length ? `First: ${m.before.map(esc).join(", then ")}. ` : ""}Everything below goes to the enemy hero. In the match, the enemy was left at ${m.left}.${m.secrets ? ` There was ${plural(m.secrets, "enemy secret")} in play, which could have stopped it.` : ""}</p>
+   <div class="bar">${m.hits.map(h => `<div class="hit" style="flex:${h.damage} 0 0" title="${esc(h.name)}: ${h.damage}">${h.damage}</div>`).join("")}
+    <div class="line" style="left:calc(${100 * m.health / scale}% - 2px)"><span>Enemy health ${m.health}</span></div></div>
+   <ul class="hits">${m.hits.map(h => `<li>${esc(h.name[0].toUpperCase() + h.name.slice(1))}<b>${h.damage}</b></li>`).join("")}</ul></div>`;
+}
+
+function turn() {
+  const r = D.rounds[current - 1], has = r.myHealth !== undefined;
+  let h = `<div class="turnhead"><h2>Turn ${r.turn}</h2>${has ? `<span class="soft">${r.mana} mana, ${r.myDeck} cards left in my deck, ${r.oppDeck} in theirs</span>` : ""}
+   <nav><button id="prev" ${current === 1 ? "disabled" : ""}>Previous turn</button><button id="next" ${current === D.turns ? "disabled" : ""}>Next turn</button></nav></div>`;
+  if (r.missed) h += missed(r.missed);
+  if (has) {
+    h += `<div class="table">${board(r.oppBoard, "opp", "Enemy", r.oppHealth)}${board(r.myBoard, "me", "Me", r.myHealth)}</div>
+     <div class="hands"><div><h3>My hand</h3><div class="cards">${r.hand.map(c => `<span class="card"><b>${c.cost}</b>${esc(c.name)}</span>`).join("") || `<span class="soft">Empty</span>`}</div></div>
+     <div><h3>Enemy hand, by the turn each card arrived</h3><div class="cards">${r.oppHand.map(back).join("") || `<span class="soft">Empty</span>`}</div></div></div>`;
+  } else h += `<p class="soft" style="margin-top:16px">The match ended before my turn started.</p>`;
+  const mine = list("What I did", r.mine, "me"), theirs = list("What the enemy did", r.theirs, "opp");
+  h += `<div class="two"><div>${D.first ? mine + theirs : theirs + mine}</div><div>`;
+  if (r.guesses && r.guesses.length) h += `<h3>Most likely cards still to come</h3>
+    ${r.guesses.map(g => `<div class="g"><span>${esc(g.name)}</span><span class="track"><div class="fill" style="width:${g.chance * 100}%"></div></span><span class="num">${Math.round(g.chance * 100)}%</span>${g.came ? "<em>&#10003; came</em>" : "<span></span>"}</div>`).join("")}
+    <p class="soft" style="margin-top:8px;font-size:15px">Predicted from older matches only. The scale tops out near 44%, because most matches end before the whole deck is seen.</p>`;
+  if (r.deckLeft && r.deckLeft.length) h += `<details><summary>Cards left in my deck</summary><div class="cards" style="margin-top:10px">${r.deckLeft.map(c => `<span class="card" style="padding-left:9px">${esc(c.name)}${c.count > 1 ? " &times;" + c.count : ""}</span>`).join("")}</div></details>`;
+  $("turn").innerHTML = h + "</div></div>";
+  $("prev").onclick = () => go(current - 1, "prev"); $("next").onclick = () => go(current + 1, "next");
+}
+
+function after() {
+  const pick = (mine, kept) => D.mulligan.filter(c => c.mine === mine && c.kept === kept);
+  const names = a => a.map(c => c.name ? esc(c.name) : "a card never shown").join(", ") || "nothing";
+  let h = "";
+  if (D.mulligan.length) h += `<details><summary>Opening hands</summary><p style="margin-top:8px">I kept ${names(pick(true, true))} and replaced ${names(pick(true, false))}.<br>The enemy kept ${names(pick(false, true))} and replaced ${plural(pick(false, false).length, "card")}.</p></details>`;
+  h += `<details><summary>Enemy deck: ${plural(D.seen.length, "card")} seen</summary><div class="scroll"><table><tr><th>Card</th><th>Shown on turn</th><th>In hand since</th></tr>
+    ${D.seen.map(c => `<tr><td>${esc(c.name)}</td><td>${c.turn}</td><td>${c.drawn === null ? "never in hand" : c.drawn ? "turn " + c.drawn : "opening hand"}</td></tr>`).join("")}</table></div></details>`;
+  h += `<details><summary>Health as a table</summary><div class="scroll"><table><tr><th>Turn</th><th>Me</th><th>Enemy</th><th>Missed lethal</th></tr>
+    ${D.rounds.filter(r => r.myHealth !== undefined).map(r => `<tr><td>${r.turn}</td><td>${r.myHealth}</td><td>${r.oppHealth}</td><td>${r.missed ? r.missed.damage + " damage" : ""}</td></tr>`).join("")}
+    <tr><td>End</td><td>${D.final[0]}</td><td>${D.final[1]}</td><td></td></tr></table></div></details>`;
+  $("after").innerHTML = h;
+}
+
+function go(t, focus) {
+  current = Math.min(Math.max(t, 1), D.turns); plot(); turn();
+  const b = focus && $(focus); if (b && !b.disabled) b.focus();
+}
+document.addEventListener("keydown", e => {
+  if (e.target.closest("summary, input")) return;
+  if (e.key === "ArrowLeft") go(current - 1); if (e.key === "ArrowRight") go(current + 1);
+});
+let wait; addEventListener("resize", () => { clearTimeout(wait); wait = setTimeout(plot, 80); });
+head(); after(); go(current); document.fonts && document.fonts.ready.then(plot);
+</script>
+</body>
+</html>
