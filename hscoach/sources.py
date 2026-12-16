@@ -1,0 +1,116 @@
+"""Find matches on disk and hand each one over as plain log lines.
+
+Two sources contain the same kind of text:
+  * HDT replays  (*.hdtreplay) - a zip holding the log of ONE match
+  * the game's own session folder (Power.log) - MANY matches in one file,
+    next to Decks.log, which tells us the exact deck we queued with
+"""
+import re
+import zipfile
+from dataclasses import dataclass, field
+from datetime import datetime, time
+from pathlib import Path
+
+from hearthstone.deckstrings import Deck
+
+_NEW_GAME = "GameState.DebugPrintPower() - CREATE_GAME"
+_TIME = re.compile(r"^[A-Z] (\d\d):(\d\d):(\d\d)")
+_REPLAY_DATE = re.compile(r"(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.hdtreplay$")
+_SESSION_DATE = re.compile(r"Hearthstone_(\d{4})_(\d\d)_(\d\d)_")
+
+
+@dataclass
+class RawMatch:
+    source: str
+    date: str
+    lines: list
+    # {dbf_id: copies}. Empty when the source does not tell us our own deck.
+    deck: dict = field(default_factory=dict)
+    deck_name: str = ""
+
+
+def _line_time(line):
+    m = _TIME.match(line)
+    return time(*map(int, m.groups())) if m else None
+
+
+def read_replay(path):
+    path = Path(path)
+    with zipfile.ZipFile(path) as z:
+        text = z.read("output_log.txt").decode("utf-8", errors="replace")
+    m = _REPLAY_DATE.search(path.name)
+    date = ""
+    if m:
+        hh, mm, day, month, year = m.groups()
+        date = f"20{year}-{month}-{day} {hh}:{mm}"
+    return RawMatch(path.name, date, text.splitlines())
+
+
+def split_games(lines):
+    """Cut a session log at every CREATE_GAME so one broken game can't spoil the rest.
+
+    The game writes every change twice: "GameState" when the server sends it and
+    "PowerTaskList" when its animation plays. We only need the first copy.
+    """
+    games, current = [], None
+    for line in lines:
+        if " GameState." not in line:
+            continue
+        if _NEW_GAME in line:
+            current = []
+            games.append(current)
+        if current is not None:
+            current.append(line)
+    return games
+
+
+def read_decks_log(path):
+    """[(time, name, {dbf: copies})] for every 'Finding Game With Deck' entry."""
+    path = Path(path)
+    if not path.exists():
+        return []
+    entries, name, waiting = [], "", False
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        body = line.split(" ", 2)[-1].strip()
+        if body.startswith("Finding Game With Deck"):
+            waiting = True
+        elif waiting and body.startswith("###"):
+            name = body.lstrip("# ").strip()
+        elif waiting and body.startswith("AA"):
+            deck = Deck.from_deckstring(body)
+            entries.append((_line_time(line), name, dict(deck.cards)))
+            waiting = False
+    return entries
+
+
+def read_session(folder):
+    folder = Path(folder)
+    m = _SESSION_DATE.search(folder.name)
+    day = "-".join(m.groups()) if m else ""
+    decks = read_decks_log(folder / "Decks.log")
+    matches = []
+    # The game renames Power.log to Power_old.log when it grows too large.
+    for name in ("Power_old.log", "Power.log"):
+        path = folder / name
+        if not path.exists():
+            continue
+        with open(path, encoding="utf-8", errors="replace") as f:
+            games = split_games(f.read().splitlines())
+        for i, lines in enumerate(games, 1):
+            start = _line_time(lines[0])
+            # Our deck is the last one we queued with before this game started.
+            queued = [d for d in decks if d[0] and start and d[0] <= start]
+            _, deck_name, deck = queued[-1] if queued else (None, "", {})
+            stamp = f"{day} {start:%H:%M}" if start else day
+            matches.append(RawMatch(f"{folder.name}/{name}#{i}", stamp, lines, deck, deck_name))
+    return matches
+
+
+def load(path):
+    """A replay file, a session folder, or a folder full of either."""
+    path = Path(path)
+    if path.suffix == ".hdtreplay":
+        return [read_replay(path)]
+    if (path / "Power.log").exists() or (path / "Power_old.log").exists():
+        return read_session(path)
+    raise FileNotFoundError(f"No match found in {path}")

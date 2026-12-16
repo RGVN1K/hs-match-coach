@@ -1,0 +1,9 @@
+# Match logs contain real players' BattleTags: never commit them.
+data/
+*.log
+*.hdtreplay
+paths.json
+__pycache__/
+.pytest_cache/
+.venv/
+.idea/

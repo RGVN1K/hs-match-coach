@@ -1,0 +1,76 @@
+"""Command line entry point.
+
+python coach.py report  <replay file | session folder> [--game N] [--save FILE]
+python coach.py dataset <HDT Replays folder> [--out data]
+python coach.py evaluate [--data data]
+python coach.py lethal  <HDT Replays folder> [--out data]
+"""
+import argparse
+import sys
+from pathlib import Path
+
+from hscoach import dataset, evaluate, predict, scan, sources
+from hscoach.match import MatchError, parse
+from hscoach.report import guess_by_turn, render
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Post-match Hearthstone analysis")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("report", help="turn-by-turn report of one match")
+    r.add_argument("path")
+    r.add_argument("--game", type=int, default=-1,
+                   help="which match of a session folder (1 = first, default = last)")
+    r.add_argument("--save", help="write to a file instead of the screen")
+    r.add_argument("--data", default="data",
+                   help="folder made by `dataset`; adds deck guesses when it exists")
+    k = sub.add_parser("lethal", help="find missed lethals in all saved replays")
+    k.add_argument("path")
+    k.add_argument("--out", default="data")
+    k.add_argument("--workers", type=int)
+    e = sub.add_parser("evaluate", help="measure how good the deck guesses are")
+    e.add_argument("--data", default="data")
+    d = sub.add_parser("dataset", help="build CSV files from all saved replays")
+    d.add_argument("path")
+    d.add_argument("--out", default="data")
+    d.add_argument("--workers", type=int)
+    args = ap.parse_args()
+
+    if args.cmd == "lethal":
+        print(scan.run(args.path, args.out, args.workers))
+        return
+
+    if args.cmd == "evaluate":
+        if not (Path(args.data) / "matches.csv").exists():
+            sys.exit(f"No data in {args.data}/ yet. Run `python coach.py dataset ...` first.")
+        print(evaluate.run(args.data))
+        return
+
+    if args.cmd == "dataset":
+        total, ok, errors = dataset.build(args.path, args.out, args.workers)
+        print(f"{ok} of {total} replays written to {args.out}/")
+        for reason, n in sorted(errors.items(), key=lambda x: -x[1]):
+            print(f"  skipped {n}: {reason}")
+        return
+
+    try:
+        games = sources.load(args.path)
+        raw = games[args.game - 1 if args.game > 0 else args.game]
+        match, guesses = parse(raw), None
+        # Guesses are learned from ranked Standard games, so only show them there.
+        if ((Path(args.data) / "matches.csv").exists()
+                and (match.format, match.game_type) == ("STANDARD", "RANKED")):
+            guesses = guess_by_turn(match, predict.load_decks(args.data))
+        text = render(match, guesses)
+    except (MatchError, FileNotFoundError, IndexError) as e:
+        sys.exit(f"Could not read that match: {e}")
+    if args.save:
+        Path(args.save).write_text(text, encoding="utf-8")
+        print(f"Saved to {args.save}")
+    else:
+        sys.stdout.reconfigure(encoding="utf-8")   # card names break the default Windows codepage
+        print(text)
+
+
+if __name__ == "__main__":
+    main()
