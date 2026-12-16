@@ -1,11 +1,11 @@
 # hs-match-coach
 
-Post-match analysis for Hearthstone. It reads the log files the game writes while you play,
+Match analysis for Hearthstone, after the match and live. It reads the log files the game writes while you play,
 rebuilds the match turn by turn, and turns your old matches into a dataset for predicting the
 opponent's deck.
 
 It never clicks, never plays, and never touches the game's memory or network traffic. It only
-reads text files after the match.
+reads the text files the game writes.
 
 ![Match report: health of both players by turn, a missed lethal of 15 damage against 14 health, and the board at that moment](docs/report.png)
 
@@ -20,7 +20,8 @@ minions. Reports are single HTML files that open in any browser.*
 | 1b. Mulligan choices of both players; when each enemy hand card arrived | done |
 | 2. Predict the opponent's next cards, and say when the deck is unknown | done, measured below |
 | 3. Find turns where I could have won but did not (missed lethal) | done |
-| 4. Suggest better lines in turns without lethal | planned |
+| 4. Live panels above the game: my deck, what is known about the enemy hand, next-turn guesses | done |
+| 5. Suggest better lines in turns without lethal, after the match | planned |
 
 ## Usage
 
@@ -45,6 +46,9 @@ python coach.py evaluate
 # turns where I had lethal and missed it, over all saved matches
 python coach.py lethal "%APPDATA%/HearthstoneDeckTracker/Replays"
 
+# panels above the running game (the folder is remembered after the first time)
+python coach.py live "D:/Games/Battlenet/Hearthstone/Logs"
+
 pytest
 ```
 
@@ -65,6 +69,7 @@ The log does not describe the board. It is a stream of changes such as
 - `dataset.py` converts many matches into CSV
 - `predict.py` guesses the rest of the opponent's deck
 - `evaluate.py` measures the guesses
+- `live.py` follows a running match, `effects.py` reads card text, `overlay.py` draws the panels
 - `lethal.py` finds the most damage I could do; `scan.py` runs it over all matches
 
 ## Can we predict the opponent's deck?
@@ -81,11 +86,11 @@ The question: of the new cards the opponent shows **next turn**, how many were i
 | Most common cards of the class | 51.8% | 20.9% |
 | Copy the most similar past deck | 59.2% | 28.5% |
 | Bayes (first version) | 60.9% | 31.7% |
-| **Bayes + timing** | **63.7%** | **32.4%** |
+| **Bayes + timing** | **63.9%** | **32.5%** |
 | Ceiling: cards ever seen from that class before | 87% | 62% |
 
-- In Standard, timing adds 2.9 points (paired 95% interval 1.6 to 4.1). In Wild the gain is 0.7
-  points and could be zero (-0.2 to 1.7).
+- In Standard, timing adds 3.0 points (paired 95% interval 1.7 to 4.3). In Wild the gain is 0.8
+  points and could be zero (-0.1 to 1.8).
 - Wild is much harder: far more cards are legal, and 38% of what came had never been seen before.
 
 **Knowing when it does not know.** An extra hypothesis says "this deck is like none I have met".
@@ -102,6 +107,8 @@ It did not make the guesses better, but it shows when not to trust them:
 - Every choice was made on June-July 2026. The Standard test period had scored the first version
   once before; nothing was tuned on it. The Wild matches were untouched until the model was final.
 - `evaluate` also scores matches played after 16 December 2026, once there are 50 of them.
+- One bug was fixed after these results were first measured: 23 cards share a name with a hero
+  portrait that costs 0, and the timing model used that cost. It moved Standard from 63.7% to 63.9%.
 - Cards that come as part of a package are not scored. Intervals resample whole matches, because
   turns of one match are not independent.
 - Raw scores were overconfident: cards scored around 85% appeared 41% of the time. They are
@@ -136,6 +143,29 @@ attack or a spell on a minion instead of the hero.
 
 Known gaps: it can't see lethals that need buffs on minions, card draw, locations or spell combos,
 so the real number is higher. Special minion effects can still surprise it.
+
+## Live panels
+
+![Two small panels: the enemy hand by arrival turn with notes, next-turn guesses with one card opened to read, and the cards left in my deck](docs/live.png)
+
+The panels are ordinary windows that float above the game. The program reads the log as it grows.
+
+- **Card text is used to narrow down hidden cards.** When an effect puts a card in the enemy's hand,
+  the text of the card that did it says where it came from: "Copy a card in your opponent's deck"
+  means it is one of mine. `effects.py` tells apart copies from my deck or hand, stolen cards,
+  discovered, random and fixed ones.
+- **Only public information is shown.** The log sometimes still knows what a face-down card is, for
+  example a stolen card that I revealed earlier. No player could know which one it is, so the panels
+  don't say. A test guards this.
+- **No play advice during a match.** The panels track and estimate, the way you could with pen and
+  paper. Lethal search is switched off live.
+- **Live equals afterwards.** Tests cut a real log into random pieces, feed them one by one, and
+  require the same events and boards as reading the finished file.
+
+Run the game in windowed or borderless mode. The panels stick to the game window: they move and
+scale with it and hide while another window covers it. They are locked in place; open the padlock
+in a title to drag them. Click a title to fold a panel. Click a card name to read its cost, stats
+and text, and again to close it; the numbers are the printed ones, without buffs. `--zoom 1.5` sets a fixed size.
 
 ## Decisions worth explaining
 

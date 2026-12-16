@@ -4,6 +4,7 @@ python coach.py report  <replay file | session folder> [--game N] [--save FILE |
 python coach.py dataset <HDT Replays folder> [--out data]
 python coach.py evaluate [--data data]
 python coach.py lethal  <HDT Replays folder> [--out data]
+python coach.py live    [Hearthstone Logs folder]        panels above the running game
 """
 import argparse
 import sys
@@ -13,6 +14,31 @@ from hscoach import dataset, evaluate, predict, scan, sources
 from hscoach.match import MatchError, parse
 from hscoach.report import guess_by_turn, render
 from hscoach.visual import render_html
+
+
+def live(args):
+    from hscoach.live import Guesser, LiveMatch, LogTail, deck_finder
+    from hscoach.overlay import Overlay, Settings
+    settings = Settings("overlay.json")
+    if args.path:
+        settings["logs"] = args.path
+    if args.zoom:
+        settings["size"] = args.zoom
+    default = Path("C:/Program Files (x86)/Hearthstone/Logs")
+    folder = Path(settings["logs"] or default)
+    if not folder.is_dir():
+        sys.exit(f"No Logs folder at {folder}.\nGive it once: python coach.py live \"D:/.../Hearthstone/Logs\"")
+    settings["logs"] = str(folder)
+    settings.save()
+    tail = LogTail(folder)
+    print("Loading cards and past decks...", flush=True)
+    overlay = Overlay(tail, LiveMatch(deck_finder(tail)), Guesser(args.data), settings, args.always)
+    print("Ready. The panels appear when the game is the window in front.\n"
+          "Close them with the x in a title, or Ctrl+C here. Nothing to see? Try --always.", flush=True)
+    try:
+        overlay.run()
+    except KeyboardInterrupt:
+        pass
 
 
 def main():
@@ -26,6 +52,11 @@ def main():
     r.add_argument("--html", metavar="FILE", help="write a visual report you can open in a browser")
     r.add_argument("--data", default="data",
                    help="folder made by `dataset`; adds deck guesses when it exists")
+    v = sub.add_parser("live", help="show the live panels above the game")
+    v.add_argument("path", nargs="?", help="the game's Logs folder; remembered after the first time")
+    v.add_argument("--data", default="data")
+    v.add_argument("--zoom", type=float, help="panel size, e.g. 1.5; chosen from your screen when left out")
+    v.add_argument("--always", action="store_true", help="stay visible when another window is in front")
     k = sub.add_parser("lethal", help="find missed lethals in all saved replays")
     k.add_argument("path")
     k.add_argument("--out", default="data")
@@ -37,6 +68,9 @@ def main():
     d.add_argument("--out", default="data")
     d.add_argument("--workers", type=int)
     args = ap.parse_args()
+
+    if args.cmd == "live":
+        return live(args)
 
     if args.cmd == "lethal":
         print(scan.run(args.path, args.out, args.workers))

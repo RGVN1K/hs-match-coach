@@ -1,0 +1,109 @@
+"""The live view must agree with reading the whole match afterwards, however the log is cut up."""
+import gzip
+import random
+from pathlib import Path
+
+import pytest
+from hearthstone.deckstrings import Deck
+from hearthstone.enums import GameTag, Zone
+
+from hscoach import cards, effects
+from hscoach.live import LiveMatch, LogTail
+from hscoach.match import parse
+from hscoach.sources import RawMatch
+
+from test_match import DECK, FIXTURE
+
+LINES = gzip.open(FIXTURE, "rt", encoding="utf-8").read().splitlines()
+CARDS = dict(Deck.from_deckstring(DECK).cards)
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_live_equals_afterwards(seed):
+    rng, live, i = random.Random(seed), LiveMatch(lambda start: ("OTK", CARDS)), 0
+    pictures = 0
+    while i < len(LINES):
+        step = rng.randint(1, 300)
+        live.feed(LINES[i:i + step])
+        i += step
+        if rng.random() < .5:
+            live.feed([])                       # the log is quiet for a moment
+        pictures += live.picture() is not None
+    live.feed([])
+    full = parse(RawMatch("x", "2026-11-04 18:43", LINES, CARDS))
+    assert pictures > 10
+    assert [vars(e) for e in live.recorder.events] == [vars(e) for e in full.events]
+    assert [vars(s) for s in live.recorder.snapshots] == [vars(s) for s in full.snapshots]
+    assert live.picture() is None               # the match is over
+
+
+def test_no_play_advice_is_computed_live():
+    live = LiveMatch()
+    live.feed(LINES)
+    assert live.recorder.decisions == []
+
+
+def test_only_the_last_match_in_a_file_is_followed():
+    both, alone = LiveMatch(), LiveMatch()
+    both.feed(LINES + LINES[:4000])
+    alone.feed(LINES[:4000])
+    for live in (both, alone):
+        live.feed([])
+    assert both.picture() == alone.picture() is not None
+
+
+def test_tail_waits_for_whole_lines_and_moves_to_new_sessions(tmp_path):
+    first = tmp_path / "Hearthstone_2026_01_01_10_00_00"
+    first.mkdir()
+    (first / "Power.log").write_bytes("one\r\ntwo é".encode("utf-8")[:-1])     # cut inside a letter
+    tail = LogTail(tmp_path)
+    assert tail.poll() == ["one"]
+    with open(first / "Power.log", "ab") as f:
+        f.write("é".encode("utf-8")[-1:] + b"\r\n")
+    assert tail.poll() == ["two é"]
+    second = tmp_path / "Hearthstone_2026_01_02_10_00_00"
+    second.mkdir()
+    assert tail.poll() == []
+    (second / "Power.log").write_text("new\n", encoding="utf-8")
+    assert tail.poll() == ["new"]
+
+
+def kind(name):
+    card = next(c for c in cards._by_id().values() if c.name == name and c.collectible)
+    return effects.kind_of(card.card_id)
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("Psychic Conjurer", effects.MY_DECK), ("Ashamane", effects.MY_DECK),
+    ("Mimicry", effects.MY_HAND), ("Deja Vu", effects.MY_HAND), ("Rat Burglar", effects.MY_HAND),
+    ("Intertwined Fate", effects.EITHER_DECK),
+    ("Q'onzu", effects.DISCOVER),               # mentions my deck, but only to put a card there
+    ("Runed Orb", effects.DISCOVER), ("Witch's Apprentice", effects.RANDOM),
+    ("Contraband Wands", effects.MADE),
+])
+def test_card_text_tells_where_a_hidden_card_comes_from(name, expected):
+    assert kind(name) == expected
+
+
+def test_a_stolen_card_is_never_named_even_if_the_log_knows_it():
+    """The log keeps the id of a card I once revealed. Which of my stolen cards it is, is
+    something no player could see, so the overlay must not tell."""
+    live = LiveMatch()
+    live.feed(LINES[:6000])
+    r = live.recorder
+    mine = next(e for e in r.me.initial_deck if e.zone == Zone.DECK)
+    mine.card_id = "CS2_029"
+    mine.tag_change(GameTag.CONTROLLER, r.opp.player_id)
+    mine.tag_change(GameTag.ZONE, Zone.HAND)
+    slot = next(s for s in r.enemy_hand() if s.kind == effects.TAKEN)
+    assert slot.card == "" and "Fireball" not in slot.note
+
+
+def test_cards_i_give_away_are_labelled_as_mine():
+    assert effects.kind_of("EX1_295", owner_is_enemy=False) == effects.GIVEN
+
+
+def test_plain_cards_need_no_note():
+    assert effects.HandSlot(3, "drawn").note == ""
+    slot = effects.HandSlot(3, "created", source="Deja Vu", kind=effects.MY_HAND, candidates=("A", "B"))
+    assert slot.note == "copy from my hand (Deja Vu), one of: A, B"

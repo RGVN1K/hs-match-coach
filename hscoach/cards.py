@@ -1,20 +1,88 @@
-"""Card id -> human readable facts. Data ships with the `hearthstone_data` package."""
-from functools import lru_cache
+"""Card id -> human readable facts. Data ships with the `hearthstone_data` package.
 
-from hearthstone import cardxml
+Reading that package takes seconds (it describes every card in every detail), so the few
+facts we use are kept in a small cache file. A new package version makes a new cache.
+"""
+import json
+import os
+import re
+import tempfile
+from functools import lru_cache
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+from typing import NamedTuple
+
 from hearthstone.enums import CardClass
+
+CACHE_VERSION = 2        # raise when the fields of Card change
+
+
+class Card(NamedTuple):
+    card_id: str
+    name: str
+    cost: int
+    card_class: int
+    collectible: bool
+    description: str
+    dbf_id: int
+    kind: str = ""          # Minion, Spell, Weapon, ...
+    group: str = ""         # Dragon, Mech / Fire, Frost
+    attack: int = 0
+    health: int = 0         # durability for a weapon
+
+
+_GROUPS = {"PET": "Beast", "MECHANICAL": "Mech", "BLANK": "", "INVALID": "", "NONE": ""}
+
+
+def _facts(c):
+    names = [r.name for r in c.races] if c.type.name == "MINION" else \
+        [c.spell_school.name] if c.type.name == "SPELL" and c.spell_school else []
+    group = ", ".join(filter(None, (_GROUPS.get(n, n.replace("_", " ").title()) for n in names)))
+    return Card(c.card_id, c.name, c.cost or 0, int(c.card_class or 0), bool(c.collectible),
+                c.description or "", c.dbf_id, c.type.name.replace("_", " ").capitalize(), group,
+                c.atk or 0, c.health or c.durability or 0)
+
+
+def _read_package():
+    from hearthstone import cardxml
+    db, _ = cardxml.load()
+    return [_facts(c) for c in db.values()]
+
+
+def _cache_file():
+    try:
+        return Path(tempfile.gettempdir()) / \
+            f"hs-match-coach-cards-{CACHE_VERSION}-{version('hearthstone_data')}.json"
+    except PackageNotFoundError:
+        return None
+
+
+def load_cards(cache):
+    if cache:
+        try:
+            return [Card(*row) for row in json.loads(cache.read_text(encoding="utf-8"))]
+        except (OSError, ValueError, TypeError):
+            pass                              # no cache yet, or a damaged one
+    found = _read_package()
+    if cache:
+        try:
+            # Write aside and swap in, so another process never sees half a file.
+            part = cache.with_suffix(f".{os.getpid()}")
+            part.write_text(json.dumps(found, ensure_ascii=False), encoding="utf-8")
+            part.replace(cache)
+        except OSError:
+            pass                              # works without a cache, just slower
+    return found
 
 
 @lru_cache(maxsize=1)
 def _by_id():
-    db, _ = cardxml.load()
-    return db
+    return {c.card_id: c for c in load_cards(_cache_file())}
 
 
 @lru_cache(maxsize=1)
 def _by_dbf():
-    db, _ = cardxml.load_dbf()
-    return db
+    return {c.dbf_id: c for c in _by_id().values()}
 
 
 def card_name(card_id):
@@ -29,11 +97,49 @@ def card_name(card_id):
 @lru_cache(maxsize=1)
 def collectible_costs():
     """{name: mana cost} of every card a player can put in a deck."""
+    return {name: card.cost for name, card in _by_name().items() if card.collectible}
+
+
+@lru_cache(maxsize=1)
+def _by_name():
+    """Several cards can share a name; the one players can put in a deck wins, not a hero portrait."""
     out = {}
-    for card in _by_id().values():
-        if card.collectible:
-            out.setdefault(card.name, card.cost or 0)
+    for card in sorted(_by_id().values(), key=lambda c: (not c.collectible, c.kind == "Enchantment",
+                                                        c.kind == "Hero" and not c.cost)):
+        out.setdefault(card.name, card)
     return out
+
+
+def readable(text):
+    """Card text as a player sees it, without the game's markup."""
+    text = text.split("~")[0]
+    # "@" starts an alternative wording, or stands for a number that grows during the match.
+    text = re.split(r"@\s*(?=<|\[x\]|$)|@(?=[A-Z])", text)[0].replace("@", "?")
+    # Gaps the game fills with a name or a size we can leave out, then the ones it fills with a number.
+    text = re.sub(r"(Herald</b>) \{0\}", r"\1", text.replace("a{1} {0}", "a").replace("a{1}\n{0}", "a"))
+    text = re.sub(r"\{0\}\s(?=Silver Hand)|\s*<i>\(\{0\} left!\)</i>", "", text)
+    text = re.sub(r"\{\d\}", "?", text)
+    # A keyword on a line of its own ("Taunt") needs a full stop once the lines are joined.
+    text = re.sub(r"(?<![:.,!?])</b>\s*\n\s*(?=(?:<b>)?[A-Z])", ". ", text)
+    text = re.sub(r"<[^>]+>|\[x\]", "", text).replace("&", " ").replace("_", " ")
+    text = re.sub(r"\|4\([^,()]+, ?([^()]+)\)", r"\1", text)
+    text = re.sub(r"\s+", " ", re.sub(r"[$#](?=[\d?])", "", text))
+    return re.sub(r"\.? \.(?!\.)", ".", text).strip()
+
+
+def describe(name):
+    """(one line of facts, text) of a card, or None for a name we don't know."""
+    card = _by_name().get(name)
+    if not card:
+        return None
+    facts = f"{card.cost} mana"
+    if card.kind in ("Minion", "Weapon"):
+        facts += f", {card.attack}/{card.health}"
+    elif card.kind == "Location":
+        facts += f", {card.health} uses"
+    group = card.group + " " if card.group else ""
+    facts += f", {group}{card.kind.lower()}"
+    return facts, readable(card.description) or "No text."
 
 
 def card_text(card_id):
