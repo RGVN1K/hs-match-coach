@@ -29,7 +29,7 @@ class MatchError(Exception):
 class Event:
     turn: int        # 1, 2, 3... per player, the way players count turns
     mine: bool
-    kind: str        # draw | play | power | attack | rewind
+    kind: str        # draw | play | use | power | attack | rewind
     card: str
     target: str = ""
 
@@ -148,6 +148,7 @@ class _Recorder(EntityTreeExporter):
             if entity is not None and entity.type != CardType.GAME:
                 record = (self.turn, self._is_mine(entity), entity,
                           getattr(entity, "card_id", None), packet)
+                on_board = entity.zone == Zone.PLAY
         position = len(self.events)
         expected = self._expected_damage(packet) if record and record[1] else None
         health = self._health(self.opp.hero) if expected else 0
@@ -158,8 +159,15 @@ class _Recorder(EntityTreeExporter):
             self.damage_checks.append((*expected, health - self._health(self.opp.hero)))
         if record:
             # Put the action BEFORE the draws it caused.
-            self.events.insert(position, self._action(*record))
+            event = self._action(*record)
+            if event.kind == "play" and on_board:
+                event.kind = "use"       # a location or titan that was already on the board
+            self.events.insert(position, event)
+            self._acted(event, entity)
         self._note_opponent_cards()
+
+    def _acted(self, event, entity):
+        """Called after every action; the live view keeps lists of played cards."""
 
     def handle_options(self, packet):
         if self.me.tags.get(GameTag.CURRENT_PLAYER):

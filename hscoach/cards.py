@@ -110,6 +110,18 @@ def _by_name():
     return out
 
 
+def text_of(card_id):
+    """Raw text of a card, still with the game's markup."""
+    card = _by_id().get(card_id)
+    return card.description or "" if card else ""
+
+
+def cost_of(name):
+    """Mana cost of any card, also one that only other cards or effects can give you."""
+    card = _by_name().get(name)
+    return card.cost if card else None
+
+
 def readable(text):
     """Card text as a player sees it, without the game's markup."""
     text = text.split("~")[0]

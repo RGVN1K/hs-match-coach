@@ -9,12 +9,12 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-from hearthstone.enums import CardType, GameTag, State, Zone
+from hearthstone.enums import CardType, GameTag, Mulligan, State, Zone
 from hslog import LogParser
 from hslog.export import FriendlyPlayerExporter
 from hslog.packets import Block, ChangeEntity, FullEntity, ShowEntity
 
-from . import cards, effects
+from . import cards, counters, effects
 from .match import _Recorder
 from .sources import _NEW_GAME, _line_time, read_decks_log
 
@@ -58,11 +58,73 @@ class LiveRecorder(_Recorder):
         self.public = {}         # entity id -> card id that both players know
         self.my_hand_then = {}   # entity id -> my hand when that card arrived
         self._arrivals = []
+        self.undone = False
+        self.plays = []          # counters.Play, in order
+        self.died = []           # (mine?, name) of every minion that died
+        self.died_before = 0
+        self.facts = {True: Counter(), False: Counter()}        # mine / theirs, see counters.Side
+        self.facts_before = {}
+        self.spent = {}          # player -> mana spent before the current action
+
+    def handle_reset_game(self, packet):
+        self.undone = True
+        del self.died[self.died_before:]             # those deaths never happened
+        self.facts = {mine: Counter(f) for mine, f in self.facts_before.items()} or self.facts
+        return super().handle_reset_game(packet)
+
+    def _acted(self, event, entity):
+        undone, self.undone = self.undone, False
+        if event.kind == "play" and not undone:      # a rewound card is played again right after
+            deck = (self.me if event.mine else self.opp).initial_deck
+            own = any(entity is e for e in deck) and self._origin(entity) not in ("coin", "created")
+            paid = self._mana_spent(event.mine) - self.spent.get(event.mine, 0)
+            self.plays.append(counters.Play(entity, event.mine, own, event.card, paid))
+
+    def played(self, mine):
+        """What one side played so far: [{name, count, cost, own}], own cards first, then by cost."""
+        count = Counter()
+        for play in self._plays_of(mine):
+            count["Unknown secret" if play.name == "?" else play.name, play.own] += 1
+        out = [dict(name=n, count=c, own=own, cost=cards.cost_of(n)) for (n, own), c in count.items()]
+        return sorted(out, key=lambda c: (not c["own"], c["cost"] is None, c["cost"] or 0, c["name"]))
+
+    def _plays_of(self, mine):
+        for play in self.plays:
+            if play.mine != mine:
+                continue
+            if not mine and play.entity.zone == Zone.SECRET and play.entity.tags.get(GameTag.SECRET):
+                play = play._replace(name="?")            # face down: nobody but them knows it
+            elif play.name == "?":                        # a secret that has been revealed since
+                play = play._replace(name=cards.card_name(play.entity.card_id))
+            yield play
+
+    def totals(self, mine):
+        """The running totals that matter for one side, see counters.py."""
+        plays = list(self._plays_of(mine))
+        known, hand = {p.name for p in plays}, frozenset()
+        if mine:
+            hand = frozenset(cards.card_name(e.card_id) for e in self.me.in_zone(Zone.HAND))
+            known |= hand | {cards.name_from_dbf(d) for d in self.deck}
+            known |= {cards.card_name(e.initial_card_id) for e in self.me.initial_deck if e.initial_card_id}
+        else:
+            known |= {cards.card_name(c.card_id) for c in self.opp_seen.values()}
+        return counters.totals(counters.Side(
+            (self.me if mine else self.opp).tags, plays, [n for m, n in self.died if m == mine],
+            frozenset(known), sum(e.kind == "attack" and e.mine == mine for e in self.events), hand,
+            {**self.facts[mine], "hero attacks": sum(e.kind == "attack" and e.card == ("my hero" if mine else "enemy hero")
+                                                     for e in self.events)}))
+
+    def _mana_spent(self, mine):
+        return (self.me if mine else self.opp).tags.get(GameTag.NUM_RESOURCES_SPENT_THIS_GAME, 0)
 
     def handle_options(self, packet):
         pass                     # live play advice is deliberately left out
 
     def handle_block(self, packet):
+        if self._depth == 0:
+            self.spent = {mine: self._mana_spent(mine) for mine in (True, False)}
+            self.died_before = len(self.died)
+            self.facts_before = {mine: Counter(f) for mine, f in self.facts.items()}
         super().handle_block(packet)
         if self._depth == 0:
             self._settle()
@@ -78,11 +140,30 @@ class LiveRecorder(_Recorder):
 
     def handle_full_entity(self, packet):
         entity = super().handle_full_entity(packet)
+        if self._depth:             # not while a rewind or the start lays out the table
+            self._note_move(entity, None)
         if entity.zone == Zone.HAND and not self._is_mine(entity):
             self._arrivals.append(entity.id)
         return entity
 
+    def _note_move(self, entity, before):
+        """Count what happened to a card that went from zone `before` to where it is now."""
+        now, facts = entity.zone, self.facts[self._is_mine(entity)]
+        if now == before or not self.game.setup_done:
+            return
+        if now == Zone.PLAY and entity.type == CardType.MINION:
+            facts["deathrattles"] += "Deathrattle:" in cards.text_of(entity.card_id)
+        elif now == Zone.DECK:
+            facts["shuffles"] += 1
+        elif now == Zone.GRAVEYARD and before == Zone.HAND:
+            facts["discards"] += 1
+        elif now == Zone.GRAVEYARD and before == Zone.SECRET:
+            facts["rituals"] += cards.card_name(entity.card_id).startswith("Ritual of")
+
     def _follow(self, entity, zone, was_mine, card_id):
+        self._note_move(entity, zone)
+        if zone == Zone.PLAY and entity.zone == Zone.GRAVEYARD and entity.type == CardType.MINION:
+            self.died.append((self._is_mine(entity), cards.card_name(entity.card_id)))
         now_enemy = entity.zone == Zone.HAND and not self._is_mine(entity)
         if entity.zone == Zone.DECK:
             self.public.pop(entity.id, None)          # shuffled away: nobody knows which it is
@@ -140,13 +221,15 @@ class LiveMatch:
     def __init__(self, find_deck=lambda start: ("", {})):
         self.find_deck = find_deck
         self.parser = self.recorder = None
-        self.done = 0
+        self.done, self.lines, self.start, self.taken, self.quiet = 0, [], None, False, False
 
     def _new_game(self, line):
         self.parser, self.recorder, self.done = LogParser(), None, 0
         self.deck_name, self.deck = self.find_deck(_line_time(line))
+        self.lines, self.start, self.taken = [], _line_time(line), False
 
     def feed(self, lines):
+        self.quiet = not lines
         # After a restart the file holds earlier matches too. Only the last one matters.
         starts = [i for i, x in enumerate(lines) if _NEW_GAME in x]
         for line in lines[starts[-1] if starts else 0:]:
@@ -155,6 +238,7 @@ class LiveMatch:
             if _NEW_GAME in line:
                 self._new_game(line)
             if self.parser:
+                self.lines.append(line)
                 try:
                     self.parser.read_line(line)
                 except Exception as e:     # one odd line must not end the session
@@ -192,6 +276,14 @@ class LiveMatch:
             log.info("not ready: %s", e)
             self.recorder, self.done = None, 0
 
+    def take_finished(self):
+        """(start, lines, deck, deck name) once, when a match is over. Otherwise None."""
+        r = self.recorder
+        if not (self.quiet and not self.taken and r and r.game and r.game.tags.get(GameTag.STATE) == State.COMPLETE):
+            return None
+        self.taken = True
+        return self.start, self.lines, self.deck, self.deck_name
+
     @property
     def playing(self):
         r = self.recorder
@@ -213,14 +305,15 @@ class LiveMatch:
         original = max(size - added, 0)
         # If some original cards vanished unseen, each listed card is a bit less likely.
         share = original / sum(left.values()) if left else 0
-        costs = cards.collectible_costs()
-        deck = [dict(name=n, count=c, cost=costs.get(n, 0), draw=c * share / size if size else 0)
+        deck = [dict(name=n, count=c, cost=cards.cost_of(n) or 0, draw=c * share / size if size else 0)
                 for n, c in left.items()]
         deck.sort(key=lambda c: (c["cost"], c["name"]))
-        out = dict(turn=r.turn, deck_name=self.deck_name, deck=deck, deck_size=size, gone=gone,
+        mulligan = any(p.tags.get(GameTag.MULLIGAN_STATE) != Mulligan.DONE for p in (r.me, r.opp))
+        out = dict(turn=r.turn, mulligan=mulligan, deck_name=self.deck_name, deck=deck, deck_size=size, gone=gone,
                    added=added, enemy_class=cards.hero_class(r.opp.starting_hero.initial_card_id),
                    enemy_hand=r.enemy_hand(), enemy_deck=sum(1 for _ in r.opp.in_zone(Zone.DECK)),
-                   guesses=[], unfamiliar=False)
+                   enemy_played=r.played(False), my_played=r.played(True),
+                   enemy_totals=r.totals(False), my_totals=r.totals(True), guesses=[], unfamiliar=False)
         if guesser:
             seen = {cards.card_name(c.card_id) for c in r.opp_seen.values()}
             out["guesses"], out["unfamiliar"] = guesser.guess(
@@ -232,17 +325,27 @@ class Guesser:
     """Keeps the past decks in memory and answers "what comes next turn?"."""
 
     def __init__(self, data_dir, now=None):
-        from .evaluate import PERIODS
-        from .predict import Predictor, Timing, load_decks
-        self.now, self.model, self.formats = now or datetime.now(), Predictor(), {}
+        from .predict import Predictor
+        self.fixed, self.model, self.formats = now, Predictor(), {}
         self.costs = cards.collectible_costs()
+        self.data_dir = data_dir
+        self.reload()
+
+    def reload(self):
+        """Read the past decks again, for example after a match was added."""
+        from .evaluate import PERIODS
+        from .predict import Timing, load_decks
+        data_dir, self._last = self.data_dir, (None, ([], False))
         if not (Path(data_dir) / "matches.csv").exists():
             return
         starts = {fmt: start for _, fmt, start, _, _ in PERIODS}
         for fmt, start in starts.items():
             decks = [d for d in load_decks(data_dir, fmt) if start <= d.date < self.now]
             self.formats[fmt] = decks, Timing(decks, self.costs)
-        self._last = None, ([], False)
+
+    @property
+    def now(self):
+        return self.fixed or datetime.now()
 
     def guess(self, fmt, enemy_class, seen, turns_done, top=6):
         from .evaluate import MIN_HISTORY

@@ -57,6 +57,10 @@ class HandSlot:
     kind: str = ""
     candidates: tuple = ()      # what it could be, when that list is short enough to be useful
 
+    def held(self, now):
+        """How many turns it has been in the hand."""
+        return max(now - self.turn, 0)
+
     @property
     def note(self):
         if self.card:

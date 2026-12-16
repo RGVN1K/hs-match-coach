@@ -154,7 +154,7 @@ function plot() {
   });
 }
 
-const VERB = {draw: "Drew", play: "Played", power: "Hero power", attack: "Attacked with", rewind: "Rewind:"};
+const VERB = {draw: "Drew", play: "Played", use: "Used", power: "Hero power", attack: "Attacked with", rewind: "Rewind:"};
 const act = (e, c) => `<li class="${e.kind === "draw" ? "quiet" : ""}" style="--c:var(--${c})">${VERB[e.kind]} ${esc(e.card)}${e.target ? `, target ${esc(e.target)}` : ""}</li>`;
 const list = (title, ev, c) => `<h3>${title}</h3>` + (ev.length ? `<ol>${ev.map(e => act(e, c)).join("")}</ol>` : `<p class="soft" style="margin-bottom:16px">Nothing.</p>`);
 const board = (ms, c, who, hp) => `<div class="side" style="--c:var(--${c})"><div class="who">${who}<small>${hp} health</small></div>` +

@@ -37,6 +37,35 @@ def test_live_equals_afterwards(seed):
     assert live.picture() is None               # the match is over
 
 
+def test_played_cards_of_both_sides():
+    live = LiveMatch(lambda start: ("OTK", CARDS))
+    live.feed(LINES)
+    mine = {(c["name"], c["own"]): c["count"] for c in live.recorder.played(True)}
+    theirs = {(c["name"], c["own"]): c["count"] for c in live.recorder.played(False)}
+    assert mine["Sands of Time", True] == 1             # it was rewound and played again: one card
+    assert mine["The Coin", False] == 1
+    assert theirs["Nightmare Lord Xavius", True] == 2 and theirs["Innervate", False] == 1
+
+
+def test_a_face_down_secret_is_not_named():
+    live = LiveMatch(lambda start: ("OTK", CARDS))
+    live.feed(LINES)
+    r = live.recorder
+    entity, *_ = next(p for p in r.plays if not p[1])
+    entity.tags[GameTag.SECRET], entity.tags[GameTag.ZONE] = 1, Zone.SECRET
+    assert "Unknown secret" in [c["name"] for c in r.played(False)]
+
+
+def test_a_finished_match_is_handed_over_once():
+    live = LiveMatch(lambda start: ("OTK", CARDS))
+    live.feed(LINES)
+    assert live.take_finished() is None         # the log may still be growing
+    live.feed([])
+    start, lines, deck, name = live.take_finished()
+    assert len(lines) == sum(" GameState." in x for x in LINES) and (deck, name) == (CARDS, "OTK")
+    assert live.take_finished() is None
+
+
 def test_no_play_advice_is_computed_live():
     live = LiveMatch()
     live.feed(LINES)

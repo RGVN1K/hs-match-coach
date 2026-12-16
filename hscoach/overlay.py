@@ -68,6 +68,83 @@ def hold(user32, handle, at, lift):
     return True
 
 
+def float_above(win, see_through=False):
+    """Clicking one of our windows must not take the keyboard away from the game (Windows only).
+
+    `see_through` also lets the mouse pass, as if the window weren't there."""
+    if sys.platform != "win32":
+        return
+    win.update_idletasks()
+    user32, style = ctypes.windll.user32, -20
+    handle = ctypes.c_void_p(int(win.wm_frame(), 16))
+    user32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    user32.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long]
+    no_activate, tool_window, transparent = 0x08000000, 0x00000080, 0x00000020
+    user32.SetWindowLongW(handle, style, user32.GetWindowLongW(handle, style) | no_activate | tool_window
+                          | (transparent if see_through else 0))
+
+
+def hand_spots(count, width, height):
+    """Where the enemy's cards are drawn: [(x, y)] inside the game window, left to right.
+
+    Measured on screenshots. The game scales with the height of its window and centres the hand.
+    Up to three cards lie flat, more are fanned out over a fixed width. Each card covers the
+    right side of the one before, so the number goes on the strip that stays visible.
+    """
+    step = min(0.0971, 0.347 / max(count, 1))
+    out = []
+    for i in range(count):
+        x = (i - (count - 1) / 2) * step - 0.0509 + step / 2       # from the middle, in window heights
+        y = 0.054 if count <= 3 else 0.0617 - 1.88 * (x + 0.019) ** 2
+        out.append((round(width / 2 + x * height), round(max(y, 0.0105) * height)))
+    return out
+
+
+class Marks:
+    """Numbers on the enemy's cards: how many turns each one has been held. The mouse ignores them."""
+    KEY = "#010203"                     # Windows leaves out everything painted in this colour
+
+    def __init__(self, root):
+        self.win = tk.Toplevel(root, bg=self.KEY)
+        self.win.overrideredirect(True)
+        self.win.attributes("-topmost", True)
+        try:
+            self.win.attributes("-transparentcolor", self.KEY)
+        except tk.TclError:             # elsewhere than Windows
+            self.win.destroy()
+            raise
+        self.font = tkfont.Font(family="Segoe UI", weight="bold")
+        self.canvas = tk.Canvas(self.win, bg=self.KEY, highlightthickness=0)
+        self.canvas.pack()
+        self.last, self.at, self.ticks = None, None, 0
+        float_above(self.win, see_through=True)
+
+    def update(self, area, held, visible):
+        """`held` = [(turns, special?)] from left to right."""
+        now = area, held, bool(visible and held)
+        if now != self.last:
+            self.last, self.ticks = now, 0
+            self._draw(area, held)
+            self.at = (area.x + area.width // 2 - self.size[0] // 2, area.y) if now[2] else (-10000, -10000)
+            self.win.geometry(f"{self.size[0]}x{self.size[1]}+{self.at[0]}+{self.at[1]}")
+        if now[2] and sys.platform == "win32":
+            self.ticks += 1
+            hold(ctypes.windll.user32, int(self.win.wm_frame(), 16), self.at,
+                 self.ticks <= 10 or self.ticks % 10 == 0)
+
+    def _draw(self, area, held):
+        c, h = self.canvas, area.height
+        self.size = round(0.46 * h), round(0.08 * h)
+        self.font.configure(size=-max(round(0.0125 * h), 10))
+        c.delete("all")
+        c.configure(width=self.size[0], height=self.size[1])
+        half = max(round(0.0095 * h), 8)
+        for (x, y), (turns, special) in zip(hand_spots(len(held), self.size[0], h), held):
+            c.create_rectangle(x - half, y - half, x + half, y + half, fill=GROUND, width=max(half // 6, 1),
+                               outline=ENEMY if special else SOFT)
+            c.create_text(x, y, text=turns, fill=INK, font=self.font)
+
+
 class Panel:
     """One floating panel. Click the title to fold it; unlock to drag it."""
 
@@ -97,7 +174,7 @@ class Panel:
         self.canvas.bind("<ButtonPress-1>", self._press)
         self.canvas.bind("<B1-Motion>", self._drag)
         self.canvas.bind("<ButtonRelease-1>", self._release)
-        self._keep_focus_in_game()
+        float_above(self.win)
 
     def set_zoom(self, zoom):
         """True when the size changed and the panel has to be drawn again."""
@@ -137,18 +214,6 @@ class Panel:
     def _move(self, x, y):
         self.win.geometry(f"+{x}+{y}")
 
-    def _keep_focus_in_game(self):
-        """Clicking a panel must not take the keyboard away from the game (Windows only)."""
-        if sys.platform != "win32":
-            return
-        self.win.update_idletasks()
-        user32, style = ctypes.windll.user32, -20
-        handle = ctypes.c_void_p(int(self.win.wm_frame(), 16))
-        user32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
-        user32.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long]
-        no_activate, tool_window = 0x08000000, 0x00000080
-        user32.SetWindowLongW(handle, style, user32.GetWindowLongW(handle, style) | no_activate | tool_window)
-
     # ---- mouse -----------------------------------------------------------
     def _press(self, event):
         self.grab = (event.x, event.y) if event.y <= self.px(28) else None
@@ -170,6 +235,10 @@ class Panel:
     def _release(self, event):
         if not self.grab:
             if self.pressed and self.pressed == self._card_at(event.y):
+                if self.pressed[0] == "#":          # the heading of a list
+                    hidden = self.settings["hidden"]
+                    hidden.remove(self.pressed) if self.pressed in hidden else hidden.append(self.pressed)
+                    return self.on_change()
                 self.opened = None if self.opened == self.pressed else self.pressed
                 self.on_change()
             return
@@ -209,17 +278,20 @@ class Panel:
                      style="arc", outline=color, width=max(round(1.5 * u), 1))
         c.create_rectangle(x - 5 * u, y - 1 * u, x + 5 * u, y + 6 * u, fill=color, width=0)
 
-    def link(self, top, name):
-        """Make everything drawn since `top` clickable, and show the card if it is open."""
-        if not name or not cards.describe(name):
+    def link(self, top, name, detail=""):
+        """Make everything drawn since `top` clickable, and show the card (or `detail`) if it is open."""
+        content = ("", detail) if detail else cards.describe(name) if name else None
+        if not content:
             return
         self.links.append((top, self.y, name))
         if name == self.opened:
-            facts, text = cards.describe(name)
+            facts, text = content
             c, top = self.canvas, self.y
             back = c.create_rectangle(0, 0, 0, 0, fill=RAISED, width=0)
             self.y += self.px(5)
             for line, font, color in ((facts, self.small, SOFT), (text, self.font, INK)):
+                if not line:
+                    continue
                 item = c.create_text(self.px(18), self.y, text=line, fill=color, font=font, anchor="nw",
                                      width=self.px(WIDTH - 36))
                 self.y = c.bbox(item)[3] + self.px(2)
@@ -241,7 +313,7 @@ class Panel:
             text = text[:-1]
         return text.rstrip() + "\u2026"
 
-    def row(self, left, name, right, bar=0.0, dim=False):
+    def row(self, left, name, right, bar=0.0, dim=False, detail=""):
         c, h = self.canvas, self.px(20)
         if bar:
             c.create_rectangle(self.px(12), self.y + h - self.px(3),
@@ -254,22 +326,54 @@ class Panel:
         c.create_text(x, self.y + h // 2 - 1, anchor="w", font=self.font, fill=SOFT if dim else INK,
                       text=self.shorten(name, self.px(WIDTH - 50) - x))
         top, self.y = self.y, self.y + h + self.px(1)
-        self.link(top, name)
+        self.link(top, name, detail)
+
+    def heading(self, key, text):
+        """The title of a list that a click hides or shows. True when the list is open."""
+        top, hidden = self.y, key in self.settings["hidden"]
+        self.canvas.create_text(self.px(WIDTH - 12), self.y, text="show" if hidden else "hide", fill=SOFT,
+                                font=self.small, anchor="ne")
+        self.text(text, SOFT, self.small, 4)
+        self.links.append((top, self.y, key))
+        return not hidden
+
+    def totals(self, totals):
+        """Running totals such as "Rafaams played 4 / 9". A click shows what is behind the number."""
+        for t in totals:
+            self.row(None, t.title, f"{t.value} / {t.goal}" if t.value <= t.goal else t.value, detail=t.detail)
+
+    def played(self, key, title, played, free):
+        """The cards one side played, as many as fit above the lowest `free` part of the game window."""
+        if not played:
+            return
+        self.rule()
+        if not self.heading(key, f"{title} ({sum(c['count'] for c in played)})"):
+            return
+        room = len(played)
+        if self.area:
+            top = place_in(self.area, self.spot, self.px(WIDTH), self.px(28))[1] - self.area.y
+            room = int((self.area.height * (1 - free) - top - self.y) // self.px(21)) - 1
+        shown = played if len(played) <= room + 1 else played[:max(room, 0)]
+        for c in shown:
+            self.row("" if c["cost"] is None else c["cost"], c["name"],
+                     f"\u00d7{c['count']}" if c["count"] > 1 else "", dim=not c["own"])
+        if len(shown) < len(played):
+            self.text(f"+ {len(played) - len(shown)} more", SOFT, self.small)
 
     def rule(self):
         self.y += self.px(4)
         self.canvas.create_line(self.px(12), self.y, self.px(WIDTH - 12), self.y, fill=RULE)
         self.y += self.px(7)
 
-    def slots(self, hand):
-        """The enemy hand from left to right: the turn each card arrived."""
+    def slots(self, hand, turn):
+        """The enemy hand from left to right: how many turns each card has been held."""
         gap, count = self.px(3), max(len(hand), 1)
         w = min(self.px(30), (self.px(WIDTH - 24) - gap * (count - 1)) // count)
         for i, slot in enumerate(hand):
             x, special = self.px(12) + i * (w + gap), bool(slot.note)
             self.canvas.create_rectangle(x, self.y, x + w, self.y + self.px(36), fill=RAISED,
                                          outline=ENEMY if special else RULE)
-            self.canvas.create_text(x + w // 2, self.y + self.px(12), text=slot.turn, font=self.bold, fill=INK)
+            self.canvas.create_text(x + w // 2, self.y + self.px(12), text=slot.held(turn), font=self.bold, fill=INK)
             self.canvas.create_text(x + w // 2, self.y + self.px(27), fill=SOFT, font=self.small,
                                     text=self.shorten(MARKS.get(slot.origin, ""), w + gap, self.small))
         self.y += self.px(43)
@@ -293,15 +397,17 @@ def draw_enemy(p, pic):
     hand = pic["enemy_hand"]
     p.begin(f"{len(hand)} in hand, {pic['enemy_deck']} in deck")
     if hand:
-        p.text("Hand, by the turn each card arrived", SOFT, p.small, 4)
-        p.slots(hand)
+        p.text("Hand: turns each card has been held", SOFT, p.small, 4)
+        p.slots(hand, pic["turn"])
         notes = {}
-        for slot in hand:
+        for i, slot in enumerate(hand, 1):
             if slot.note:
-                notes.setdefault((slot.note, slot.card or slot.source), []).append(slot.turn)
-        for (note, card), turns in notes.items():
-            when = "Turn " + ", ".join(map(str, sorted(set(turns))))
-            p.text(f"{when}{f' ({len(turns)} cards)' if len(turns) > 1 else ''}: {note}", INK, p.small, 4, card)
+                notes.setdefault((slot.note, slot.card or slot.source), []).append(str(i))
+        for (note, card), places in notes.items():
+            p.text(f"Card{'s' if len(places) > 1 else ''} {', '.join(places)}: {note}", INK, p.small, 4, card)
+    if pic["enemy_totals"]:
+        p.rule()
+        p.totals(pic["enemy_totals"])
     if pic["guesses"]:
         p.rule()
         p.text("Best guesses for their next turn", SOFT, p.small, 4)
@@ -309,12 +415,16 @@ def draw_enemy(p, pic):
             p.text("I don't know this deck. Don't trust these.", WARN, p.small, 4)
         for name, chance in pic["guesses"]:
             p.row(None, name, f"{chance:.0%}", bar=chance / .25, dim=pic["unfamiliar"])
+    p.played("#enemy", "They played", pic["enemy_played"], 0.19)
     p.end()
 
 
 def draw_deck(p, pic):
     size = pic["deck_size"]
     p.begin(f"{size} cards" + (f", 1 copy = {1 / size:.0%}" if size else ""))
+    if pic["my_totals"]:
+        p.totals(pic["my_totals"])
+        p.rule()
     if not pic["deck"]:
         p.text("No deck list found for this match." if size else "The deck is empty.", SOFT, p.small)
     for card in pic["deck"]:
@@ -323,6 +433,7 @@ def draw_deck(p, pic):
         p.text(f"+ {pic['added']} cards that were shuffled in", SOFT, p.small)
     if pic["gone"]:
         p.text(f"{pic['gone']} of these left unseen (stolen or burned)", WARN, p.small)
+    p.played("#mine", "I played", pic["my_played"], 0.06)
     p.end()
 
 
@@ -334,7 +445,7 @@ def draw_waiting(p, message):
 
 class Settings(dict):
     def __init__(self, path):
-        super().__init__(size=None, locked=True, places={}, logs="")
+        super().__init__(size=None, locked=True, places={}, hidden=[], logs="")
         self.path = Path(path)
         try:
             self.update(json.loads(self.path.read_text(encoding="utf-8")))
@@ -424,7 +535,7 @@ def _program_of(window):
 class Overlay:
     READ_MS, FOLLOW_MS = 500, 100       # read the log twice a second, follow the window faster
 
-    def __init__(self, tail, match, guesser, settings, always=False):
+    def __init__(self, tail, match, guesser, settings, always=False, marks=True, archive=None):
         if sys.platform == "win32":
             try:
                 ctypes.windll.shcore.SetProcessDpiAwareness(1)      # sharp text on scaled screens
@@ -434,11 +545,16 @@ class Overlay:
         self.root.withdraw()
         self.tail, self.match, self.guesser = tail, match, guesser
         self.settings, self.always, self.last = settings, always, None
+        self.archive, self.news = archive, ""
         self.game, self.found = GameWindow(self.root), False
         make = lambda *a: Panel(self.root, *a, settings, self._changed, self.root.destroy)
         self.enemy = make("enemy", "Enemy", ENEMY, (0.004, 0.17))
         self.deck = make("deck", "My deck", ME, (0.996, 0.012))
         self.panels = (self.enemy, self.deck)
+        try:
+            self.marks = Marks(self.root) if marks else None
+        except tk.TclError:
+            self.marks = None           # no see-through windows here
 
     def _changed(self):
         self.settings.save()
@@ -454,15 +570,29 @@ class Overlay:
             draw_deck(self.deck, pic)
         else:
             draw_waiting(self.enemy, "Waiting for a match. Click a card to read it, a title to fold a panel, the padlock to move it.")
-            draw_waiting(self.deck, "Your deck appears here when a match starts.")
+            draw_waiting(self.deck, self.news or "Your deck appears here when a match starts.")
 
     def read(self):
         try:
             self.match.feed(self.tail.poll())
+            self._save_finished()
             self.draw()
         except Exception as e:          # keep the panels alive; the next log line may fix it
             print(f"overlay: {type(e).__name__}: {e}", file=sys.stderr)
         self.root.after(self.READ_MS, self.read)
+
+    def _save_finished(self):
+        done = self.match.take_finished() if self.archive else None
+        if not done:
+            return
+        clock, *rest = done
+        match = self.archive.save(self.archive.started(self.tail.path.parent.name, clock), *rest)
+        if match:
+            self.guesser.reload()
+            self.news = (f"Saved: {match.my_class.title()} vs {match.opp_class.title()}, "
+                         f"{match.result.lower()} on turn {match.turns}. The next guesses use it.")
+            print(self.news)
+            self.draw(force=True)
 
     def follow(self):
         try:
@@ -478,11 +608,17 @@ class Overlay:
             print("Game window found.")
         area = area or Area(0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight())
         zoom = self.settings["size"] or automatic_zoom(area.height)
-        if any([p.set_zoom(zoom) for p in self.panels]):
-            self.draw(force=True)
+        resized = any([p.set_zoom(zoom) for p in self.panels]) \
+            or not self.enemy.area or area[2:] != self.enemy.area[2:]
+        visible = self.always or front is not False
         for panel in self.panels:
-            panel.show(self.always or front is not False)
+            panel.show(visible)
             panel.follow(area)
+        if resized:
+            self.draw(force=True)       # after `follow`, which tells the panels how much room there is
+        if self.marks:
+            hand = self.last["enemy_hand"] if self.last and not self.last["mulligan"] else []
+            self.marks.update(area, [(s.held(self.last["turn"]), bool(s.note)) for s in hand], visible)
 
     def run(self):
         self.draw(force=True)

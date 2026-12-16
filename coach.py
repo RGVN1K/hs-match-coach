@@ -18,6 +18,7 @@ from hscoach.visual import render_html
 
 def live(args):
     from hscoach.live import Guesser, LiveMatch, LogTail, deck_finder
+    from hscoach.archive import Archive
     from hscoach.overlay import Overlay, Settings
     settings = Settings("overlay.json")
     if args.path:
@@ -32,7 +33,13 @@ def live(args):
     settings.save()
     tail = LogTail(folder)
     print("Loading cards and past decks...", flush=True)
-    overlay = Overlay(tail, LiveMatch(deck_finder(tail)), Guesser(args.data), settings, args.always)
+    archive = None if args.no_save else Archive(args.data)
+    if archive:
+        old = archive.catch_up(folder)
+        if old:
+            print(f"Saved {len(old)} finished matches that were only in the game's own logs.", flush=True)
+    overlay = Overlay(tail, LiveMatch(deck_finder(tail)), Guesser(args.data), settings, args.always,
+                      not args.no_marks, archive)
     print("Ready. The panels appear when the game is the window in front.\n"
           "Close them with the x in a title, or Ctrl+C here. Nothing to see? Try --always.", flush=True)
     try:
@@ -57,6 +64,8 @@ def main():
     v.add_argument("--data", default="data")
     v.add_argument("--zoom", type=float, help="panel size, e.g. 1.5; chosen from your screen when left out")
     v.add_argument("--always", action="store_true", help="stay visible when another window is in front")
+    v.add_argument("--no-save", action="store_true", help="don't keep finished matches in the data folder")
+    v.add_argument("--no-marks", action="store_true", help="no numbers on the enemy's cards")
     k = sub.add_parser("lethal", help="find missed lethals in all saved replays")
     k.add_argument("path")
     k.add_argument("--out", default="data")

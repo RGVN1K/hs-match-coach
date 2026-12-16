@@ -1,10 +1,12 @@
 """Find matches on disk and hand each one over as plain log lines.
 
-Two sources contain the same kind of text:
+Three sources contain the same kind of text:
   * HDT replays  (*.hdtreplay) - a zip holding the log of ONE match
   * the game's own session folder (Power.log) - MANY matches in one file,
     next to Decks.log, which tells us the exact deck we queued with
+  * data/saved/*.zip - matches the live view kept, see archive.py
 """
+import json
 import re
 import zipfile
 from dataclasses import dataclass, field
@@ -16,6 +18,7 @@ from hearthstone.deckstrings import Deck
 _NEW_GAME = "GameState.DebugPrintPower() - CREATE_GAME"
 _TIME = re.compile(r"^[A-Z] (\d\d):(\d\d):(\d\d)")
 _REPLAY_DATE = re.compile(r"(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.hdtreplay$")
+_SAVED_DATE = re.compile(r"(\d{4}-\d\d-\d\d)_(\d\d)(\d\d)\d\d\.zip$")     # written by archive.py
 _SESSION_DATE = re.compile(r"Hearthstone_(\d{4})_(\d\d)_(\d\d)_")
 
 
@@ -38,12 +41,17 @@ def read_replay(path):
     path = Path(path)
     with zipfile.ZipFile(path) as z:
         text = z.read("output_log.txt").decode("utf-8", errors="replace")
+        mine = json.loads(z.read("deck.json")) if "deck.json" in z.namelist() else {}
     m = _REPLAY_DATE.search(path.name)
     date = ""
     if m:
         hh, mm, day, month, year = m.groups()
         date = f"20{year}-{month}-{day} {hh}:{mm}"
-    return RawMatch(path.name, date, text.splitlines())
+    m = _SAVED_DATE.match(path.name)
+    if m:
+        date = "{} {}:{}".format(*m.groups())
+    deck = {int(card): n for card, n in mine.get("cards", {}).items()}
+    return RawMatch(path.name, date, text.splitlines(), deck, mine.get("name", ""))
 
 
 def split_games(lines):
@@ -109,7 +117,7 @@ def read_session(folder):
 def load(path):
     """A replay file, a session folder, or a folder full of either."""
     path = Path(path)
-    if path.suffix == ".hdtreplay":
+    if path.suffix in (".hdtreplay", ".zip"):
         return [read_replay(path)]
     if (path / "Power.log").exists() or (path / "Power_old.log").exists():
         return read_session(path)

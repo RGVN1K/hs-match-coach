@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from .lethal import missed
 from .match import HandCard
 
-_VERB = {"draw": "draws", "play": "plays", "power": "hero power:", "attack": "attacks with",
+_VERB = {"draw": "draws", "play": "plays", "use": "uses", "power": "hero power:", "attack": "attacks with",
          "rewind": "REWIND -"}
 
 

@@ -20,7 +20,7 @@ minions. Reports are single HTML files that open in any browser.*
 | 1b. Mulligan choices of both players; when each enemy hand card arrived | done |
 | 2. Predict the opponent's next cards, and say when the deck is unknown | done, measured below |
 | 3. Find turns where I could have won but did not (missed lethal) | done |
-| 4. Live panels above the game: my deck, what is known about the enemy hand, next-turn guesses | done |
+| 4. Live panels above the game: my deck, what is known about the enemy hand, next-turn guesses, cards played by both sides, running totals, every finished match saved | done |
 | 5. Suggest better lines in turns without lethal, after the match | planned |
 
 ## Usage
@@ -69,7 +69,8 @@ The log does not describe the board. It is a stream of changes such as
 - `dataset.py` converts many matches into CSV
 - `predict.py` guesses the rest of the opponent's deck
 - `evaluate.py` measures the guesses
-- `live.py` follows a running match, `effects.py` reads card text, `overlay.py` draws the panels
+- `live.py` follows a running match, `effects.py` reads card text, `counters.py` keeps running
+  totals, `overlay.py` draws the panels, `archive.py` saves finished matches
 - `lethal.py` finds the most damage I could do; `scan.py` runs it over all matches
 
 ## Can we predict the opponent's deck?
@@ -146,7 +147,7 @@ so the real number is higher. Special minion effects can still surprise it.
 
 ## Live panels
 
-![Two small panels: the enemy hand by arrival turn with notes, next-turn guesses with one card opened to read, and the cards left in my deck](docs/live.png)
+![Two small panels: how long each enemy card has been held, next-turn guesses with one card opened to read, what both sides played, and the cards left in my deck](docs/live.png)
 
 The panels are ordinary windows that float above the game. The program reads the log as it grows.
 
@@ -157,6 +158,21 @@ The panels are ordinary windows that float above the game. The program reads the
 - **Only public information is shown.** The log sometimes still knows what a face-down card is, for
   example a stolen card that I revealed earlier. No player could know which one it is, so the panels
   don't say. A test guards this.
+- **Numbers on the enemy's cards** show how many turns each one has been held; an orange frame means
+  that an effect made it. The places come from screenshots and scale with the window height. The
+  mouse passes through them. `--no-marks` turns them off.
+- **Played cards** of both sides. Grey ones did not start in the deck. Using a location again or
+  replaying a card after a rewind does not count twice. A face-down secret stays unnamed.
+- **Running totals** appear when a card in my deck, or one the enemy showed, depends on them: Heralds,
+  Imbues, Rafaams (and which are still missing), cards played for 2 Mana, dead minions with a
+  Deathrattle, completed Rituals, the size of the next Void Soul and others, for both players. Every
+  collectible Standard card was searched for text that depends on the match so far. Where the game logs the number itself, it is read, not counted. The counted ones were
+  compared with the number the game prints on the card in my hand: 1,454 comparisons in 88 matches,
+  no difference.
+- **Finished matches are saved** to `data/saved/`, with my deck list, and the guesses learn from them
+  at once. The game deletes its logs after a few sessions, so at the start the program also picks up
+  finished matches that were missed. BattleTags are replaced before anything is written, and a match
+  that HDT saved too is counted once. `--no-save` turns it off.
 - **No play advice during a match.** The panels track and estimate, the way you could with pen and
   paper. Lethal search is switched off live.
 - **Live equals afterwards.** Tests cut a real log into random pieces, feed them one by one, and

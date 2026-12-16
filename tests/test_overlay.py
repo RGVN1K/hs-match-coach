@@ -2,7 +2,7 @@
 import pytest
 
 pytest.importorskip("tkinter")
-from hscoach.overlay import Area, Settings, automatic_zoom, hold, is_game, place_in, spot_of, uncovered
+from hscoach.overlay import Area, Settings, automatic_zoom, hand_spots, hold, is_game, place_in, spot_of, uncovered
 
 
 def test_only_the_game_counts_not_other_trackers():
@@ -86,3 +86,13 @@ def test_the_panels_stay_while_the_game_is_visible_without_the_keyboard():
     assert uncovered(Screen(browser_from_x=5000), game, area)       # on the second monitor
     assert not uncovered(Screen(browser_from_x=0), game, area)      # above the whole game
     assert not uncovered(Screen(browser_from_x=700), game, area)    # above half of it
+
+
+def test_the_numbers_sit_on_the_cards():
+    # Where another tracker put its marks for nine cards, read from a screenshot (window height 1297).
+    theirs = [(891, 14), (941, 38), (993, 59), (1040, 72), (1089, 81), (1137, 79), (1189, 72), (1240, 58), (1291, 38)]
+    ours = hand_spots(9, 2281, 1297)
+    assert all(abs(x - a) <= 13 and abs(y - b) <= 8 for (x, y), (a, b) in zip(ours, theirs))
+    for count in range(1, 11):
+        spots = hand_spots(count, 1920, 1080)
+        assert len(spots) == count and all(b[0] - a[0] >= 30 for a, b in zip(spots, spots[1:]))
