@@ -26,6 +26,16 @@ def card_name(card_id):
     return card.name if card else card_id
 
 
+@lru_cache(maxsize=1)
+def collectible_costs():
+    """{name: mana cost} of every card a player can put in a deck."""
+    out = {}
+    for card in _by_id().values():
+        if card.collectible:
+            out.setdefault(card.name, card.cost or 0)
+    return out
+
+
 def card_text(card_id):
     card = _by_id().get(card_id)
     return card.description if card else ""

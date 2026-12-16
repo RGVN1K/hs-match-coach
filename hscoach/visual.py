@@ -10,7 +10,6 @@ from pathlib import Path
 
 from .cards import card_name
 from .lethal import missed
-from .report import _names
 
 ASSETS = Path(__file__).parent / "assets"
 _FACE_STEP = re.compile(r"^(.*) -> face \((\d+)(?: x(\d+))?\)$")
@@ -32,7 +31,7 @@ def split_plan(plan):
     return hits, before
 
 
-def _turn(match, turn, snapshot, lethal, guesses, shown):
+def _turn(match, turn, snapshot, lethal, guess):
     s = snapshot
     data = {
         "turn": turn,
@@ -49,8 +48,9 @@ def _turn(match, turn, snapshot, lethal, guesses, shown):
             myDeck=s.my_deck_count, oppDeck=s.opp_deck_count,
             deckLeft=[{"name": n, "count": c} for n, c in sorted(s.deck_left.items())],
         )
-    if guesses:
-        data["guesses"] = [{"name": n, "chance": p, "came": n in shown} for n, p in guesses]
+    if guess:
+        data["guesses"] = [{"name": n, "chance": p, "came": t} for n, p, t in guess.cards]
+        data["unfamiliar"] = guess.unfamiliar
     if lethal:
         hits, before = split_plan(lethal.plan)
         last = [d for d in match.decisions if d.turn == turn][-1]
@@ -64,7 +64,6 @@ def to_data(match, guesses=None):
     m, guesses = match, guesses or {}
     snapshots = {s.turn: s for s in m.snapshots}     # after a rewind the later one is real
     lethals = {d.turn: d for d in missed(m)}
-    shown = _names({c.card_id for c in m.opp_deck_seen})
     return {
         "me": _class(m.my_class), "opp": _class(m.opp_class), "result": m.result,
         "turns": m.turns, "first": m.going_first, "date": m.date, "deck": m.deck_name,
@@ -73,7 +72,7 @@ def to_data(match, guesses=None):
                       "name": card_name(c.card_id) if c.card_id else None} for c in m.mulligan],
         "seen": [{"turn": c.turn_seen, "name": card_name(c.card_id), "drawn": c.turn_drawn,
                   "origin": c.origin} for c in m.opp_deck_seen],
-        "rounds": [_turn(m, t, snapshots.get(t), lethals.get(t), guesses.get(t), shown)
+        "rounds": [_turn(m, t, snapshots.get(t), lethals.get(t), guesses.get(t))
                    for t in range(1, m.turns + 1)],
     }
 

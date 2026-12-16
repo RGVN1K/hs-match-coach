@@ -1,4 +1,6 @@
 """Turn a Match into something a human can read after the game."""
+from dataclasses import dataclass
+
 from .lethal import missed
 from .match import HandCard
 
@@ -26,9 +28,10 @@ def _hand_card(h):
     return f"T{h.turn}" + (" created" if h.origin == "created" else "")
 
 
-def _names(card_ids):
-    from .cards import card_name
-    return {card_name(c) for c in card_ids}
+@dataclass
+class Guess:
+    cards: list            # [(card, chance it is shown next turn, turn it really came or None)]
+    unfamiliar: bool       # True: no past deck fits, so don't trust the list
 
 
 def guess_by_turn(match, decks, top=6):
@@ -37,21 +40,28 @@ def guess_by_turn(match, decks, top=6):
     Uses only cards the opponent had already shown, and only matches older than this one.
     """
     from datetime import datetime
-    from .cards import card_name
-    from .evaluate import MIN_HISTORY, SEASON_START, collectible_names
-    from .predict import Predictor, chance_to_appear, history
+    from .cards import card_name, collectible_costs
+    from .evaluate import MIN_HISTORY, SEASON_START
+    from .predict import UNFAMILIAR, Predictor, Timing, chance_to_appear, history
     now = datetime.strptime(match.date, "%Y-%m-%d %H:%M")
-    past = [d for d in history(decks, match.opp_class, now) if d.date >= SEASON_START]
+    decks = [d for d in decks if SEASON_START <= d.date < now]
+    past = history(decks, match.opp_class, now)
     if len(past) < MIN_HISTORY:
         return {}
-    real, model, out = collectible_names(), Predictor(), {}
+    costs, model, out = collectible_costs(), Predictor(), {}
+    timing = Timing(decks, costs)
+    first = {}
+    for c in match.opp_deck_seen:
+        first.setdefault(card_name(c.card_id), c.turn_seen)
     for s in match.snapshots:
         # Going first, I act before the opponent's card of the same turn is played.
         until = s.turn - 1 if match.going_first else s.turn
-        seen = {card_name(c.card_id) for c in match.opp_deck_seen if c.turn_seen <= until}
-        scores = model.predict(past, seen, now)
-        best = sorted((c for c in scores if c in real), key=lambda c: (-scores[c], c))[:top]
-        out[s.turn] = [(c, chance_to_appear(scores[c])) for c in best]
+        seen = {n for n, t in first.items() if t <= until}
+        chance = {c: chance_to_appear(p) * timing.next_turn(c, until)
+                  for c, p in model.predict(past, seen, now).items() if c in costs}
+        best = sorted(chance, key=lambda c: (-chance[c], c))[:top]
+        out[s.turn] = Guess([(c, chance[c], first.get(c)) for c in best],
+                            model.unfamiliar(past, seen, now) > UNFAMILIAR)
     return out
 
 
@@ -75,7 +85,7 @@ def _mulligan(match):
 
 
 def render(match, guesses=None):
-    """guesses: {turn: [(card, chance to appear)]}, see `guess_by_turn`."""
+    """guesses: {turn: Guess}, see `guess_by_turn`."""
     m = match
     out = [
         f"{m.my_class} vs {m.opp_class}  |  {m.result} in {m.turns} turns  |  "
@@ -108,9 +118,10 @@ def render(match, guesses=None):
                 out_of = s.my_deck_count
                 me.append(f"  Deck : {_cards(left)}   (a single copy = {100 / out_of:.0f}% next draw)")
         if guesses and guesses.get(turn):
-            shown = {c.card_id for c in m.opp_deck_seen}
-            me.append("  Still to come? " + _cards(
-                [f"{n} {p:.0%}{' [came]' if n in _names(shown) else ''}" for n, p in guesses[turn]]))
+            g = guesses[turn]
+            me.append("  Next turn? " + _cards(
+                [f"{n} {p:.0%}{f' [came T{t}]' if t else ''}" for n, p, t in g.cards])
+                + ("   (deck not recognised, don't trust this)" if g.unfamiliar else ""))
         if turn in lethals:
             d = lethals[turn]
             me.append(f"  !! MISSED LETHAL: {d.damage} damage vs {d.enemy_health} health"

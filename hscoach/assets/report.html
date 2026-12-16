@@ -72,6 +72,7 @@ ol li.quiet{color:var(--soft)}
 .g .track{height:9px;background:var(--felt);border-radius:0 4px 4px 0}
 .g .fill{height:100%;background:var(--opp);border-radius:0 4px 4px 0}
 .g em{font-style:normal;white-space:nowrap;color:var(--good);font-weight:600}
+.warn{background:var(--badwash);padding:8px 12px;border-radius:3px;margin:0 0 8px}
 .num{text-align:right;font-variant-numeric:tabular-nums}
 details{margin-top:14px;border-top:1px solid var(--rule);padding-top:12px}
 summary{cursor:pointer;font-weight:600}
@@ -182,9 +183,9 @@ function turn() {
   } else h += `<p class="soft" style="margin-top:16px">The match ended before my turn started.</p>`;
   const mine = list("What I did", r.mine, "me"), theirs = list("What the enemy did", r.theirs, "opp");
   h += `<div class="two"><div>${D.first ? mine + theirs : theirs + mine}</div><div>`;
-  if (r.guesses && r.guesses.length) h += `<h3>Most likely cards still to come</h3>
-    ${r.guesses.map(g => `<div class="g"><span>${esc(g.name)}</span><span class="track"><div class="fill" style="width:${g.chance * 100}%"></div></span><span class="num">${Math.round(g.chance * 100)}%</span>${g.came ? "<em>&#10003; came</em>" : "<span></span>"}</div>`).join("")}
-    <p class="soft" style="margin-top:8px;font-size:15px">Predicted from older matches only. The scale tops out near 44%, because most matches end before the whole deck is seen.</p>`;
+  if (r.guesses && r.guesses.length) h += `<h3>Best guesses for the enemy's next turn</h3>
+    ${r.unfamiliar ? `<p class="warn">This deck looks like none I have met. Don't trust these guesses.</p>` : ""}    ${r.guesses.map(g => `<div class="g"><span>${esc(g.name)}</span><span class="track"><div class="fill" style="width:${Math.min(g.chance * 500, 100)}%"></div></span><span class="num">${Math.round(g.chance * 100)}%</span>${g.came ? "<em>turn ${g.came}</em>" : "<span></span>"}</div>`).join("")}
+    <p class="soft" style="margin-top:8px;font-size:15px">Chance that the card is shown next turn, from older matches only. Green: the turn it really came. A full bar means 20%: which card comes also depends on what they draw.</p>`;
   if (r.deckLeft && r.deckLeft.length) h += `<details><summary>Cards left in my deck</summary><div class="cards" style="margin-top:10px">${r.deckLeft.map(c => `<span class="card" style="padding-left:9px">${esc(c.name)}${c.count > 1 ? " &times;" + c.count : ""}</span>`).join("")}</div></details>`;
   $("turn").innerHTML = h + "</div></div>";
   $("prev").onclick = () => go(current - 1, "prev"); $("next").onclick = () => go(current + 1, "next");

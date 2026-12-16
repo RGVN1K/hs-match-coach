@@ -18,7 +18,7 @@ minions. Reports are single HTML files that open in any browser.*
 |---|---|
 | 1. Rebuild a match: hand, boards, mana, cards left in my deck, every action | done |
 | 1b. Mulligan choices of both players; when each enemy hand card arrived | done |
-| 2. Predict the opponent's deck from the cards seen so far | first version, measured below |
+| 2. Predict the opponent's next cards, and say when the deck is unknown | done, measured below |
 | 3. Find turns where I could have won but did not (missed lethal) | done |
 | 4. Suggest better lines in turns without lethal | planned |
 
@@ -48,7 +48,7 @@ python coach.py lethal "%APPDATA%/HearthstoneDeckTracker/Replays"
 pytest
 ```
 
-Once `data/` exists, `report` also shows which cards the opponent would probably show next.
+Once `data/` exists, `report` also shows the best guesses for the opponent's next turn.
 
 `Power.log` is only written when `[Power]` logging is on in
 `%LOCALAPPDATA%/Blizzard/Hearthstone/log.config`. Installing any deck tracker turns it on.
@@ -71,29 +71,41 @@ The log does not describe the board. It is a stream of changes such as
 
 Each past opponent of the same class is a hypothesis: "this one plays the same deck". Cards seen
 now make some hypotheses more believable (Bayes' rule), recent matches count more, and a card's
-score is the total belief in the past decks that contain it.
+score is the total belief in the past decks that contain it. The score is then multiplied by
+timing: how often a card of that mana cost, if it comes at all, comes on that turn.
 
-Test: 153 ranked Standard matches from August to December 2026. After each turn, how many of the
-new cards the opponent showed **next turn** were in the top 10 guesses?
+The question: of the new cards the opponent shows **next turn**, how many were in the top 10?
 
-| Method | Hit rate | 95% interval |
+| Method | Standard, Aug-Dec 2026 (151 matches) | Wild, Sep 2024-Apr 2025 (221 matches) |
 |---|---|---|
-| Most common cards of the class | 51.3% | 47-56% |
-| Copy the most similar past deck | 58.7% | 55-63% |
-| Bayes | **60.3%** | 56-64% |
-| Ceiling: cards ever seen from that class before | 87.0% | |
+| Most common cards of the class | 51.8% | 20.9% |
+| Copy the most similar past deck | 59.2% | 28.5% |
+| Bayes (first version) | 60.9% | 31.7% |
+| **Bayes + timing** | **63.7%** | **32.4%** |
+| Ceiling: cards ever seen from that class before | 87% | 62% |
 
-- Bayes beats the class average by 9.1 points (paired 95% interval 5.4 to 12.8).
-- Its lead over copying the most similar deck is small: 1.6 points (0.2 to 3.2).
-- It fails on Druid (31%) and Warrior (28%), where my history is too small or too varied.
+- In Standard, timing adds 2.9 points (paired 95% interval 1.6 to 4.1). In Wild the gain is 0.7
+  points and could be zero (-0.2 to 1.7).
+- Wild is much harder: far more cards are legal, and 38% of what came had never been seen before.
 
-How the test stays honest: only matches older than the one being predicted are used; settings
-were chosen on June-July and the later months were scored afterwards; cards that come as part of
-a package are not scored; intervals resample whole matches, because turns of one match are not
-independent.
+**Knowing when it does not know.** An extra hypothesis says "this deck is like none I have met".
+It did not make the guesses better, but it shows when not to trust them:
 
-Raw scores were overconfident: cards scored around 85% appeared 41% of the time. The report
-therefore shows calibrated numbers, meaning the chance that the card appears before the match ends.
+| | Deck recognised | Not recognised |
+|---|---|---|
+| Standard | 67% | 31% |
+| Wild | 40% | 12% |
+
+### How the test stays honest
+
+- Only matches older than the one being predicted are used.
+- Every choice was made on June-July 2026. The Standard test period had scored the first version
+  once before; nothing was tuned on it. The Wild matches were untouched until the model was final.
+- `evaluate` also scores matches played after 16 December 2026, once there are 50 of them.
+- Cards that come as part of a package are not scored. Intervals resample whole matches, because
+  turns of one match are not independent.
+- Raw scores were overconfident: cards scored around 85% appeared 41% of the time. They are
+  calibrated before they are shown. Above 10% they are still slightly high (12% said, 10% real).
 
 ## Missed lethal
 

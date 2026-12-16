@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 
 from hscoach.evaluate import collect
-from hscoach.predict import PastDeck, Predictor, chance_to_appear, history
+from hscoach.predict import UNFAMILIAR, PastDeck, Predictor, Timing, chance_to_appear, history
 
 NOW = datetime(2026, 10, 1)
 
@@ -54,10 +54,33 @@ def test_future_matches_cannot_change_a_past_score():
     start, end = NOW - timedelta(days=6), NOW - timedelta(days=4)
     decks = sorted(old + [target], key=lambda d: d.date)
     both = sorted(old + [target] + later, key=lambda d: d.date)
-    assert collect(decks, start, end, real) == collect(both, start, end, real) != []
+    costs = {c: 3 for c in real}
+    a = collect(decks, start, end, real, costs=costs)
+    assert a == collect(both, start, end, real, costs=costs) != []
 
 
 def test_calibration_keeps_the_order_and_never_promises_too_much():
     values = [chance_to_appear(x / 100) for x in range(101)]
     assert values == sorted(values)
     assert values[0] == 0 and values[-1] == 0.44
+
+
+def test_timing_learns_that_cheap_cards_come_early():
+    costs = {"Cheap": 1, "Big": 8}
+    older = [PastDeck(str(i), NOW, "MAGE", 10, {"Cheap": 2, "Big": 9}) for i in range(60)]
+    timing = Timing(older, costs)
+    assert timing.next_turn("Cheap", 1) > 3 * timing.next_turn("Big", 1)
+    assert timing.next_turn("Big", 8) > 3 * timing.next_turn("Big", 2)
+
+
+def test_timing_is_a_probability_even_without_data():
+    timing = Timing([], {})
+    assert all(0 < timing.next_turn("Anything", t) < 1 for t in range(0, 30))
+
+
+def test_a_known_deck_is_recognised_and_a_strange_one_is_not():
+    past = [deck(str(i), ["Fire", "Flame", "Burn", "Ash"]) for i in range(8)]
+    model = Predictor()
+    assert model.unfamiliar(past, {"Fire", "Flame"}, NOW) < UNFAMILIAR
+    assert model.unfamiliar(past, {"Odd", "Weird", "New"}, NOW) > UNFAMILIAR
+    assert model.unfamiliar([], {"Fire"}, NOW) == 1.0

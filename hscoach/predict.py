@@ -8,6 +8,13 @@ opponent of the same class is a HYPOTHESIS: "this one has the same deck as that 
   3. Posterior   Bayes: prior x likelihood, scaled to sum to 1
   4. Prediction  P(card in deck) = total belief in the past decks that contain it
 
+Two additions, both chosen on June-July 2026 matches:
+
+  * Timing. A 7-mana card rarely shows up on turn 3, and a 1-mana card still hidden on
+    turn 8 is probably not coming. `Timing` learns this from older matches.
+  * "I don't know this deck". One extra hypothesis says the opponent plays something new.
+    It does not improve the guesses, but it tells us when not to trust them.
+
 We never saw a past deck completely, so "not seen there" must not mean "impossible".
 MISSING is the share of belief kept for that: a card is then as likely as it is in the
 class in general.
@@ -50,6 +57,40 @@ def load_decks(data_dir, fmt="STANDARD", game_type="RANKED"):
     return sorted(decks.values(), key=lambda d: d.date)
 
 
+NEW_DECK_PRIOR = 0.1        # how likely a new deck is, before seeing any card
+UNFAMILIAR = 0.5            # above this we say "I don't recognise this deck"
+
+
+class Timing:
+    """Chance that a card is shown next turn, given that it will be shown at some point.
+
+    Learned per mana cost and turn. Rare combinations lean on the average of that turn.
+    """
+    SMOOTH, LAST_TURN, TOP_COST, UNKNOWN_COST = 20, 12, 10, 5
+
+    def __init__(self, older_matches, costs):
+        self.costs = costs
+        shown, waiting = defaultdict(int), defaultdict(int)
+        for d in older_matches:
+            for card, first in d.first_seen.items():
+                if card not in costs:
+                    continue
+                cost = min(costs[card], self.TOP_COST)
+                for turn in range(0, min(first, self.LAST_TURN)):
+                    waiting[cost, turn] += 1
+                    waiting["all", turn] += 1
+                if first <= self.LAST_TURN:
+                    shown[cost, first - 1] += 1
+                    shown["all", first - 1] += 1
+        self.shown, self.waiting = shown, waiting
+
+    def next_turn(self, card, turn):
+        cost = min(self.costs.get(card, self.UNKNOWN_COST), self.TOP_COST)
+        average = (self.shown["all", turn] + 1) / (self.waiting["all", turn] + 3)
+        return ((self.shown[cost, turn] + self.SMOOTH * average)
+                / (self.waiting[cost, turn] + self.SMOOTH))
+
+
 class Predictor:
     # Chosen on matches up to July 2026 only; see evaluate.py.
     def __init__(self, half_life_days=30, missing=0.3, floor=0.002):
@@ -85,6 +126,28 @@ class Predictor:
         raw = [math.exp(x - top) for x in logs]
         total = sum(raw)
         return [x / total for x in raw], common
+
+    def unfamiliar(self, past, seen, now):
+        """Belief (0 to 1) that this deck is like none of the past ones.
+
+        The extra hypothesis knows nothing except how common each card is in the class.
+        It wins only when the cards seen fit no past deck much better than that.
+        """
+        if not past:
+            return 1.0
+        prior = self._prior(past, now)
+        common = self._popularity(past, prior)
+        new = math.log(NEW_DECK_PRIOR * sum(prior))
+        logs = [math.log(max(w, 1e-12)) for w in prior]
+        for card in seen:
+            general = max(common.get(card, 0.0), self.floor)
+            new += math.log(general)
+            for i, d in enumerate(past):
+                has = card in d.first_seen
+                logs[i] += math.log((1 - self.missing) * has + self.missing * general)
+        top = max(logs + [new])
+        known = sum(math.exp(x - top) for x in logs)
+        return math.exp(new - top) / (known + math.exp(new - top))
 
     def predict(self, past, seen, now):
         """{card: probability} for cards NOT seen yet. `past` must be older than `now`."""
