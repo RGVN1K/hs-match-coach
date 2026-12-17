@@ -110,6 +110,20 @@ def _by_name():
     return out
 
 
+def id_from_dbf(dbf_id):
+    card = _by_dbf().get(dbf_id)
+    return card.card_id if card else None
+
+
+def package_of(name):
+    """Names of the cards a Fabled legendary may bring along, by their card id."""
+    card = _by_name().get(name)
+    if not card or "Fabled" not in (card.description or ""):
+        return []
+    piece = re.compile(re.escape(card.card_id) + r"t\d*$")
+    return [c.name for i, c in _by_id().items() if piece.match(i)]
+
+
 def text_of(card_id):
     """Raw text of a card, still with the game's markup."""
     card = _by_id().get(card_id)

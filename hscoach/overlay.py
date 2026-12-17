@@ -408,6 +408,11 @@ def draw_enemy(p, pic):
     if pic["enemy_totals"]:
         p.rule()
         p.totals(pic["enemy_totals"])
+    if pic["closest"]:
+        c = pic["closest"]
+        p.rule()
+        p.text(f"Closest deck list: {c['hits']} of {c['seen']} cards fit", SOFT, p.small, 4)
+        p.row(None, c["name"], "", detail="Not shown yet: " + ", ".join(c["rest"]) + ".")
     if pic["guesses"]:
         p.rule()
         p.text("Best guesses for their next turn", SOFT, p.small, 4)

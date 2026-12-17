@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .cards import collectible_costs
+from .decklists import DeckFile, as_past_decks
 from .predict import UNFAMILIAR, Predictor, Timing, history, load_decks
 
 SEASON_START = datetime(2026, 1, 1)     # older matches are from a different card pool
@@ -55,7 +56,7 @@ def rank(method, model, past, seen, now, timing=None, turn=0):
     return sorted(scores, key=lambda c: (-scores[c], c))
 
 
-def collect(decks, start, end, real_cards, model=None, top=10, last_turn=8, costs=None):
+def collect(decks, start, end, real_cards, model=None, top=10, last_turn=8, costs=None, lists=()):
     """One row per (match, turn, method): how many new cards came, how many we had listed."""
     model = model or Predictor()
     costs = collectible_costs() if costs is None else costs
@@ -63,7 +64,7 @@ def collect(decks, start, end, real_cards, model=None, top=10, last_turn=8, cost
     for d in decks:
         if not start <= d.date < end:
             continue
-        past = history(decks, d.opp_class, d.date)
+        past = history(decks, d.opp_class, d.date) + history(lists, d.opp_class, d.date)
         if len(past) < MIN_HISTORY:
             continue
         timing = Timing([x for x in decks if x.date < d.date], costs)
@@ -139,12 +140,21 @@ def run(data_dir):
             cache[fmt] = load_decks(data_dir, fmt)
         decks = [d for d in cache[fmt] if d.date >= history_start]
         rows = collect(decks, start, end, collectible_names())
+        lists = as_past_decks(DeckFile(data_dir).load(), fmt, decks)
         played = len({r["match"] for r in rows})
         if played < MIN_MATCHES:
             out += [f"== {title}: {played} so far. Shown from {MIN_MATCHES} on; a result from "
                     "a handful of matches would be noise.", ""]
             continue
         out += _section(title, rows)
+        if start == FRESH_START and lists:      # older matches can't use lists from today
+            best = [r for r in rows if r["method"] == BEST]
+            more = [r for r in collect(decks, start, end, collectible_names(), lists=lists) if r["method"] == BEST]
+            same = {r["match"] for r in best}
+            more = [r for r in more if r["match"] in same]
+            lo, hi = interval(more, best)
+            out[-1:] = [f"   with deck lists: {rate(more):.1%}, {100 * (rate(more) - rate(best)):+.1f} points"
+                        f"   ({100 * lo:+.1f} to {100 * hi:+.1f})", ""]
         saved += [dict(period=title, **r) for r in rows]
     if saved:
         with open(Path(data_dir) / "evaluation.csv", "w", newline="", encoding="utf-8") as f:

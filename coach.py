@@ -10,7 +10,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from hscoach import dataset, evaluate, predict, scan, sources
+from hscoach import dataset, decklists, evaluate, predict, scan, sources
 from hscoach.match import MatchError, parse
 from hscoach.report import guess_by_turn, render
 from hscoach.visual import render_html
@@ -66,6 +66,9 @@ def main():
     v.add_argument("--always", action="store_true", help="stay visible when another window is in front")
     v.add_argument("--no-save", action="store_true", help="don't keep finished matches in the data folder")
     v.add_argument("--no-marks", action="store_true", help="no numbers on the enemy's cards")
+    c = sub.add_parser("decks", help="collect deck codes: copy them while this runs")
+    c.add_argument("--data", default="data")
+    c.add_argument("--list", action="store_true", help="only show what is there")
     k = sub.add_parser("lethal", help="find missed lethals in all saved replays")
     k.add_argument("path")
     k.add_argument("--out", default="data")
@@ -80,6 +83,16 @@ def main():
 
     if args.cmd == "live":
         return live(args)
+
+    if args.cmd == "decks":
+        print(decklists.overview(args.data))
+        if not args.list:
+            print("\nNow copy deck codes, one after another. Each one is added by itself. Ctrl+C when done.")
+            try:
+                decklists.watch(args.data, lambda text: print(text, flush=True))
+            except KeyboardInterrupt:
+                print("\n" + decklists.overview(args.data))
+        return
 
     if args.cmd == "lethal":
         print(scan.run(args.path, args.out, args.workers))
@@ -105,7 +118,9 @@ def main():
         # Guesses are learned from ranked Standard games, so only show them there.
         if ((Path(args.data) / "matches.csv").exists()
                 and (match.format, match.game_type) == ("STANDARD", "RANKED")):
-            guesses = guess_by_turn(match, predict.load_decks(args.data))
+            past = predict.load_decks(args.data)
+            lists = decklists.as_past_decks(decklists.DeckFile(args.data).load(), "STANDARD", past)
+            guesses = guess_by_turn(match, past, lists=lists)
         if args.html:
             Path(args.html).parent.mkdir(parents=True, exist_ok=True)
             Path(args.html).write_text(render_html(match, guesses), encoding="utf-8")

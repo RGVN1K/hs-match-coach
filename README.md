@@ -40,6 +40,9 @@ python coach.py report "path/to/match.hdtreplay" --html reports/match.html
 # every saved match -> matches.csv, opponent_cards.csv and mulligans.csv in data/
 python coach.py dataset "%APPDATA%/HearthstoneDeckTracker/Replays"
 
+# popular deck lists as extra knowledge: run this, then copy deck codes one after another
+python coach.py decks
+
 # how good are the deck guesses?
 python coach.py evaluate
 
@@ -68,6 +71,7 @@ The log does not describe the board. It is a stream of changes such as
 - `report.py` prints it, `visual.py` turns it into a web page
 - `dataset.py` converts many matches into CSV
 - `predict.py` guesses the rest of the opponent's deck
+- `decklists.py` reads deck codes and uses them as extra hypotheses
 - `evaluate.py` measures the guesses
 - `live.py` follows a running match, `effects.py` reads card text, `counters.py` keeps running
   totals, `overlay.py` draws the panels, `archive.py` saves finished matches
@@ -101,6 +105,19 @@ It did not make the guesses better, but it shows when not to trust them:
 |---|---|---|
 | Standard | 67% | 31% |
 | Wild | 40% | 12% |
+
+### Deck lists as extra knowledge
+
+A deck I never met can't be guessed, and I only ever see part of an opponent's deck. A deck code has
+all the cards, so each list in `data/decks.txt` becomes one more hypothesis.
+
+How much could that help? I simulated it on June-July 2026: for each match, the model also got decks
+of the same class that I met in other matches during the next 45 days. Two extra decks gave +3.0
+points, five +4.6, ten +5.1. Counting a list as one match of today worked best. This is an optimistic
+stand-in, because those decks come from my own later opponents. The real effect is measured by
+`evaluate` on matches played after the lists were added.
+
+The lists are not in this repository: they belong to the sites they come from.
 
 ### How the test stays honest
 
@@ -163,6 +180,8 @@ The panels are ordinary windows that float above the game. The program reads the
   mouse passes through them. `--no-marks` turns them off.
 - **Played cards** of both sides. Grey ones did not start in the deck. Using a location again or
   replaying a card after a rewind does not count twice. A face-down secret stays unnamed.
+- **Closest deck list** names the saved list that fits the cards shown so far, once three cards are known
+  and at least 70% fit. A click shows which of its cards have not appeared yet.
 - **Running totals** appear when a card in my deck, or one the enemy showed, depends on them: Heralds,
   Imbues, Rafaams (and which are still missing), cards played for 2 Mana, dead minions with a
   Deathrattle, completed Rituals, the size of the next Void Soul and others, for both players. Every

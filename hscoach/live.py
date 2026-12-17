@@ -313,11 +313,12 @@ class LiveMatch:
                    added=added, enemy_class=cards.hero_class(r.opp.starting_hero.initial_card_id),
                    enemy_hand=r.enemy_hand(), enemy_deck=sum(1 for _ in r.opp.in_zone(Zone.DECK)),
                    enemy_played=r.played(False), my_played=r.played(True),
-                   enemy_totals=r.totals(False), my_totals=r.totals(True), guesses=[], unfamiliar=False)
+                   enemy_totals=r.totals(False), my_totals=r.totals(True), guesses=[], unfamiliar=False, closest=None)
         if guesser:
             seen = {cards.card_name(c.card_id) for c in r.opp_seen.values()}
             out["guesses"], out["unfamiliar"] = guesser.guess(
                 self.format, out["enemy_class"], frozenset(seen), r.enemy_turns_done())
+            out["closest"] = guesser.closest_list(self.format, out["enemy_class"], seen & set(guesser.costs))
         return out
 
 
@@ -334,18 +335,31 @@ class Guesser:
     def reload(self):
         """Read the past decks again, for example after a match was added."""
         from .evaluate import PERIODS
+        from .decklists import DeckFile, as_past_decks
         from .predict import Timing, load_decks
         data_dir, self._last = self.data_dir, (None, ([], False))
+        self.lists = DeckFile(data_dir).load()
         if not (Path(data_dir) / "matches.csv").exists():
             return
         starts = {fmt: start for _, fmt, start, _, _ in PERIODS}
         for fmt, start in starts.items():
             decks = [d for d in load_decks(data_dir, fmt) if start <= d.date < self.now]
-            self.formats[fmt] = decks, Timing(decks, self.costs)
+            self.formats[fmt] = decks, Timing(decks, self.costs), as_past_decks(self.lists, fmt, decks)
 
     @property
     def now(self):
         return self.fixed or datetime.now()
+
+    def closest_list(self, fmt, enemy_class, seen):
+        """{name, hits, seen, rest} for the known deck list that fits best, or None."""
+        from .decklists import closest
+        found = closest(self.lists, fmt, enemy_class, seen)
+        if not found:
+            return None
+        deck, hits = found
+        rest = sorted((c for c in deck.cards if c not in seen), key=lambda c: (cards.cost_of(c) or 0, c))
+        return dict(name=deck.name, hits=hits, seen=len(seen),
+                    rest=[f"{c} \u00d72" if deck.cards[c] > 1 else c for c in rest])
 
     def guess(self, fmt, enemy_class, seen, turns_done, top=6):
         from .evaluate import MIN_HISTORY
@@ -355,8 +369,8 @@ class Guesser:
             return [], False
         if key == self._last[0]:
             return self._last[1]
-        decks, timing = self.formats[fmt]
-        past = history(decks, enemy_class, self.now)
+        decks, timing, lists = self.formats[fmt]
+        past = history(decks, enemy_class, self.now) + history(lists, enemy_class, self.now)
         if len(past) < MIN_HISTORY:
             return [], False
         chance = {c: chance_to_appear(p) * timing.next_turn(c, turns_done)

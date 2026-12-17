@@ -34,7 +34,7 @@ class Guess:
     unfamiliar: bool       # True: no past deck fits, so don't trust the list
 
 
-def guess_by_turn(match, decks, top=6):
+def guess_by_turn(match, decks, top=6, lists=()):
     """What the predictor would have said at the start of each of my turns.
 
     Uses only cards the opponent had already shown, and only matches older than this one.
@@ -45,7 +45,7 @@ def guess_by_turn(match, decks, top=6):
     from .predict import UNFAMILIAR, Predictor, Timing, chance_to_appear, history
     now = datetime.strptime(match.date, "%Y-%m-%d %H:%M")
     decks = [d for d in decks if SEASON_START <= d.date < now]
-    past = history(decks, match.opp_class, now)
+    past = history(decks, match.opp_class, now) + history(lists, match.opp_class, now)
     if len(past) < MIN_HISTORY:
         return {}
     costs, model, out = collectible_costs(), Predictor(), {}
