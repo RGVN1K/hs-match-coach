@@ -8,7 +8,7 @@ from hearthstone.deckstrings import Deck
 from hearthstone.enums import GameTag, Zone
 
 from hscoach import cards, effects
-from hscoach.live import LiveMatch, LogTail
+from hscoach.live import Guesser, LiveMatch, LogTail
 from hscoach.match import parse
 from hscoach.sources import RawMatch
 
@@ -136,3 +136,46 @@ def test_plain_cards_need_no_note():
     assert effects.HandSlot(3, "drawn").note == ""
     slot = effects.HandSlot(3, "created", source="Deja Vu", kind=effects.MY_HAND, candidates=("A", "B"))
     assert slot.note == "copy from my hand (Deja Vu), one of: A, B"
+
+
+def azalina_match():
+    live = LiveMatch(lambda start: ("OTK", CARDS))
+    live.feed(LINES[:len(LINES) // 2])
+    r = live.recorder
+    key = next(iter(r.opp_seen))
+    r.opp_seen[key].card_id = "JAIL_430"
+    return live, r
+
+
+def test_azalina_copies_from_my_deck_without_naming_which():
+    live, r = azalina_match()
+    copied = r.copied_from_me()
+    assert len(copied) == len(CARDS) and all(.6 < p <= 1 for p in copied.values())
+    assert live.picture()["copied"] == copied
+    r.opp_seen.clear()
+    assert r.copied_from_me() == {}
+
+
+def test_a_drawn_card_is_not_called_created_when_only_the_log_knows():
+    live, r = azalina_match()
+    card = next(e for e in r.opp.in_zone(Zone.HAND) if e.id not in r.public)
+    card.initial_creator, card.initial_zone = 99, Zone.DECK
+    slot = r.enemy_hand()[card.tags.get(GameTag.ZONE_POSITION, 1) - 1]
+    assert slot.note == ""
+
+
+ARENA = [x.replace("GameType=GT_RANKED", "GameType=GT_ARENA") for x in LINES]
+
+
+def test_arena_is_followed_without_guesses_or_an_old_deck():
+    live = LiveMatch(lambda start: ("My ranked deck", CARDS))
+    live.feed(ARENA[:len(ARENA) // 2])
+    live.feed([])
+    pic = live.picture(Guesser("no such folder"))
+    assert pic["mode"] == "Arena" and pic["guesses"] == [] and pic["closest"] is None
+    assert pic["deck"] == [] and live.recorder.deck == {}
+    assert pic["enemy_played"]                      # the match itself is still followed
+    ranked = LiveMatch(lambda start: ("My ranked deck", CARDS))
+    ranked.feed(LINES[:len(LINES) // 2])
+    ranked.feed([])
+    assert ranked.picture()["mode"] == "" and ranked.picture()["deck"]

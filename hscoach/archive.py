@@ -10,7 +10,7 @@ import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import dataset, sources
+from . import dataset, modes, sources
 from .match import MatchError, parse
 
 _NAME = re.compile(r"(?:PlayerName|Entity|Player)=([^\[\]=]+#\d+)")      # a BattleTag: name#1234
@@ -57,6 +57,8 @@ class Archive:
             match = parse(raw)
         except MatchError:
             return None                         # Battlegrounds, or the log is incomplete
+        if not modes.normal(match.game_type):
+            return None                         # Arena, Brawl...: not decks to learn from
         dataset.add(match, self.data_dir)       # first: if it fails, the match is tried again next time
         self.folder.mkdir(parents=True, exist_ok=True)
         unfinished = path.with_suffix(".tmp")   # never leave half a file under the real name

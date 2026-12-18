@@ -14,11 +14,17 @@ from hslog import LogParser
 from hslog.export import FriendlyPlayerExporter
 from hslog.packets import Block, ChangeEntity, FullEntity, ShowEntity
 
-from . import cards, counters, effects
+from . import cards, counters, draws, effects, modes
 from .match import _Recorder
 from .sources import _NEW_GAME, _line_time, read_decks_log
 
 log = logging.getLogger("hscoach.live")
+
+
+AZALINA = "Azalina Soulsever"
+# Her deck has 40 cards, so each one comes more slowly. In five matches 42 copies came where the
+# normal formula expected 76.
+COPIES_COME = 0.55
 
 
 class LogTail:
@@ -189,6 +195,10 @@ class LiveRecorder(_Recorder):
             slot = effects.HandSlot(self.arrived.get(e.id, 0), self._origin(e))
             if e.id in self.public:
                 slot.card = cards.card_name(self.public[e.id])
+            elif slot.origin == "created" and e.initial_zone == Zone.DECK:
+                # Made inside their deck (Azalina's copies, shuffled cards) and drawn later. The log
+                # knows, but on the screen it looks like any other draw. So say nothing.
+                slot.origin = "drawn"
             elif slot.origin == "created":
                 maker = self._entity(e.tags.get(GameTag.DISPLAYED_CREATOR) or e.tags.get(GameTag.CREATOR))
                 maker_id = getattr(maker, "card_id", None)
@@ -201,6 +211,29 @@ class LiveRecorder(_Recorder):
             elif e.initial_controller is self.me:
                 slot.origin, slot.kind = "created", effects.TAKEN
             out.append(slot)
+        return out
+
+    def copied_from_me(self):
+        """{card: chance that it is in their deck} when they play Azalina, else {}.
+
+        The game shows her to both players before turn 1: 20 of their cards are copies of random
+        cards of my deck. Which ones is hidden. My deck stays as it is."""
+        if AZALINA not in {cards.card_name(c.card_id) for c in self.opp_seen.values()}:
+            return {}
+        mine = Counter()
+        for dbf, copies in self.deck.items():
+            mine[cards.name_from_dbf(dbf)] += copies
+        size = sum(mine.values())
+        each = min(1, 20 / size) if size else 0
+        return {name: 1 - (1 - each) ** copies for name, copies in mine.items()}
+
+    def added_to_my_deck(self):
+        """{card that shuffled something in: how many of those are still in my deck}"""
+        out = Counter()
+        for e in self.me.in_zone(Zone.DECK):
+            maker = self._entity(e.initial_creator or e.tags.get(GameTag.CREATOR, 0)) if e.initial_creator > 1 else None
+            if maker is not None:
+                out[cards.card_name(getattr(maker, "card_id", None))] += 1
         return out
 
     def my_deck(self):
@@ -266,6 +299,9 @@ class LiveMatch:
                 my_id = FriendlyPlayerExporter(tree).export()
                 if my_id is None:
                     return
+                if not modes.normal(self.game_type):
+                    # Decks.log only names decks of Ranked and Casual: the last one would be wrong here.
+                    self.deck_name, self.deck = "", {}
                 self.recorder, self.done = LiveRecorder(tree, my_id, self.deck), 0
             while self.done < ready:
                 self.recorder.export_packet(tree.packets[self.done])
@@ -295,6 +331,10 @@ class LiveMatch:
         value = (self.parser.game_meta if self.parser else {}).get("FormatType", 0)
         return getattr(value, "name", "").replace("FT_", "")
 
+    @property
+    def game_type(self):
+        return modes.clean((self.parser.game_meta if self.parser else {}).get("GameType", 0))
+
     def picture(self, guesser=None):
         """Plain data for the overlay, or None when there is no match to show."""
         r = self.recorder
@@ -313,11 +353,29 @@ class LiveMatch:
                    added=added, enemy_class=cards.hero_class(r.opp.starting_hero.initial_card_id),
                    enemy_hand=r.enemy_hand(), enemy_deck=sum(1 for _ in r.opp.in_zone(Zone.DECK)),
                    enemy_played=r.played(False), my_played=r.played(True),
-                   enemy_totals=r.totals(False), my_totals=r.totals(True), guesses=[], unfamiliar=False, closest=None)
-        if guesser:
+                   enemy_totals=r.totals(False), my_totals=r.totals(True), guesses=[], unfamiliar=False, closest=None,
+                   copied=r.copied_from_me())
+        out["added_by"] = r.added_to_my_deck() if added > 0 else {}
+        left_now = {c["name"]: c["count"] for c in deck}
+        hand = {}
+        for e in sorted(r.me.in_zone(Zone.HAND), key=lambda e: e.tags.get(GameTag.ZONE_POSITION, 0)):
+            name = cards.card_name(e.card_id)
+            if name not in hand:
+                hand[name] = draws.describe(name, left_now, e.tags.get(GameTag.ATK, 0), added)
+        out["hand_draws"] = [(n, *d) for n, d in hand.items() if d]     # (card, "6 Beasts", {card: chance})
+        found = {n: draws.describe(n, left_now, added=added) for n in left_now}
+        out["draws"] = {n: d[1] for n, d in found.items() if d}
+        out["mode"] = "" if modes.normal(self.game_type) else modes.name(self.game_type)
+        if guesser and not out["mode"]:
             seen = {cards.card_name(c.card_id) for c in r.opp_seen.values()}
             out["guesses"], out["unfamiliar"] = guesser.guess(
                 self.format, out["enemy_class"], frozenset(seen), r.enemy_turns_done())
+            if out["copied"]:
+                shown = {c["name"] for c in out["enemy_played"]}
+                extra = guesser.copies({c: p for c, p in out["copied"].items() if c not in shown},
+                                       self.format, r.enemy_turns_done())
+                best = {**dict(out["guesses"]), **extra}
+                out["guesses"] = sorted(best.items(), key=lambda x: (-x[1], x[0]))[:6]
             out["closest"] = guesser.closest_list(self.format, out["enemy_class"], seen & set(guesser.costs))
         return out
 
@@ -360,6 +418,15 @@ class Guesser:
         rest = sorted((c for c in deck.cards if c not in seen), key=lambda c: (cards.cost_of(c) or 0, c))
         return dict(name=deck.name, hits=hits, seen=len(seen),
                     rest=[f"{c} \u00d72" if deck.cards[c] > 1 else c for c in rest])
+
+    def copies(self, copied, fmt, turns_done):
+        """{card: chance to come next turn} for Azalina's copies of my cards."""
+        from .predict import chance_to_appear
+        if fmt not in self.formats:
+            return {}
+        timing = self.formats[fmt][1]
+        return {c: COPIES_COME * chance_to_appear(p) * timing.next_turn(c, turns_done)
+                for c, p in copied.items()}
 
     def guess(self, fmt, enemy_class, seen, turns_done, top=6):
         from .evaluate import MIN_HISTORY

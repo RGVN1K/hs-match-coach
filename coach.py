@@ -38,8 +38,14 @@ def live(args):
         old = archive.catch_up(folder)
         if old:
             print(f"Saved {len(old)} finished matches that were only in the game's own logs.", flush=True)
+    art = None
+    if not args.no_art:
+        from hscoach.art import Art
+        art = Art(Path(args.data) / "art")
+        if not art.ok:
+            print("Card pictures need Pillow:  python -m pip install pillow   (or use --no-art)", flush=True)
     overlay = Overlay(tail, LiveMatch(deck_finder(tail)), Guesser(args.data), settings, args.always,
-                      not args.no_marks, archive)
+                      not args.no_marks, archive, art)
     print("Ready. The panels appear when the game is the window in front.\n"
           "Close them with the x in a title, or Ctrl+C here. Nothing to see? Try --always.", flush=True)
     try:
@@ -65,6 +71,7 @@ def main():
     v.add_argument("--zoom", type=float, help="panel size, e.g. 1.5; chosen from your screen when left out")
     v.add_argument("--always", action="store_true", help="stay visible when another window is in front")
     v.add_argument("--no-save", action="store_true", help="don't keep finished matches in the data folder")
+    v.add_argument("--no-art", action="store_true", help="no card pictures (the only thing that goes online)")
     v.add_argument("--no-marks", action="store_true", help="no numbers on the enemy's cards")
     c = sub.add_parser("decks", help="collect deck codes: copy them while this runs")
     c.add_argument("--data", default="data")

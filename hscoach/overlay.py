@@ -148,8 +148,10 @@ class Marks:
 class Panel:
     """One floating panel. Click the title to fold it; unlock to drag it."""
 
-    def __init__(self, root, key, title, color, spot, settings, on_change, on_close):
+    def __init__(self, root, key, title, color, spot, settings, on_change, on_close, art=None, on_hover=None):
         self.key, self.title, self.color = key, title, color
+        self.art, self.on_hover = art, on_hover or (lambda *a: None)
+        self.pictures, self.under = {}, []        # drawn strips; (top, bottom, card) for the mouse
         self.settings, self.on_change, self.on_close = settings, on_change, on_close
         self.win = tk.Toplevel(root, bg=GROUND)
         self.win.overrideredirect(True)
@@ -174,6 +176,8 @@ class Panel:
         self.canvas.bind("<ButtonPress-1>", self._press)
         self.canvas.bind("<B1-Motion>", self._drag)
         self.canvas.bind("<ButtonRelease-1>", self._release)
+        self.canvas.bind("<Motion>", self._hover)
+        self.canvas.bind("<Leave>", lambda e: self.on_hover(None, self, 0))
         float_above(self.win)
 
     def set_zoom(self, zoom):
@@ -229,6 +233,11 @@ class Panel:
             self.at = event.x_root - self.grab[0], event.y_root - self.grab[1]
             self._move(*self.at)
 
+    def _hover(self, event):
+        if not self.grab:
+            name = next((n for top, bottom, n in self.under if top <= event.y < bottom), None)
+            self.on_hover(name, self, event.y_root)
+
     def _card_at(self, y):
         return next((name for top, bottom, name in self.links if top <= y < bottom), None)
 
@@ -260,7 +269,7 @@ class Panel:
     def begin(self, right=""):
         c = self.canvas
         c.delete("all")
-        self.links = []
+        self.links, self.under = [], []
         c.create_rectangle(0, 0, self.px(WIDTH), self.px(28), fill=RAISED, width=0)
         c.create_rectangle(0, 0, self.px(3), self.px(28), fill=self.color, width=0)
         c.create_text(self.px(12), self.px(14), text=self.title, fill=INK, font=self.bold, anchor="w")
@@ -278,13 +287,14 @@ class Panel:
                      style="arc", outline=color, width=max(round(1.5 * u), 1))
         c.create_rectangle(x - 5 * u, y - 1 * u, x + 5 * u, y + 6 * u, fill=color, width=0)
 
-    def link(self, top, name, detail=""):
+    def link(self, top, name, detail="", key=None):
         """Make everything drawn since `top` clickable, and show the card (or `detail`) if it is open."""
         content = ("", detail) if detail else cards.describe(name) if name else None
         if not content:
             return
-        self.links.append((top, self.y, name))
-        if name == self.opened:
+        key = key or name
+        self.links.append((top, self.y, key))
+        if key == self.opened:
             facts, text = content
             c, top = self.canvas, self.y
             back = c.create_rectangle(0, 0, 0, 0, fill=RAISED, width=0)
@@ -313,7 +323,7 @@ class Panel:
             text = text[:-1]
         return text.rstrip() + "\u2026"
 
-    def row(self, left, name, right, bar=0.0, dim=False, detail=""):
+    def row(self, left, name, right, bar=0.0, dim=False, detail="", key=None):
         c, h = self.canvas, self.px(20)
         if bar:
             c.create_rectangle(self.px(12), self.y + h - self.px(3),
@@ -322,11 +332,33 @@ class Panel:
         if left is not None:
             c.create_text(x + self.px(8), self.y + h // 2 - 1, text=left, fill=SOFT, font=self.bold)
             x += self.px(24)
-        c.create_text(self.px(WIDTH - 12), self.y + h // 2 - 1, text=right, fill=INK, font=self.bold, anchor="e")
-        c.create_text(x, self.y + h // 2 - 1, anchor="w", font=self.font, fill=SOFT if dim else INK,
-                      text=self.shorten(name, self.px(WIDTH - 50) - x))
+        card = cards._by_name().get(name)
+        strip = card and self._strip(card.card_id, x - self.px(4), h, dim)
+        if card:
+            self.under.append((self.y, self.y + h, name))
+        if strip:
+            c.create_image(x - self.px(4), self.y, image=strip, anchor="nw")
+        for dx, color in (((1, "#000000"),) if strip else ()) + ((0, None),):
+            c.create_text(self.px(WIDTH - 12) + dx, self.y + h // 2 - 1 + dx, text=right, fill=color or INK,
+                          font=self.bold, anchor="e")
+            c.create_text(x + dx, self.y + h // 2 - 1 + dx, anchor="w", font=self.font,
+                          fill=color or (SOFT if dim else INK), text=self.shorten(name, self.px(WIDTH - 12) - x
+                                          - max(self.bold.measure(str(right)) + self.px(8), self.px(38))))
         top, self.y = self.y, self.y + h + self.px(1)
-        self.link(top, name, detail)
+        self.link(top, name, detail, key)
+
+    def _strip(self, card_id, x, h, dim):
+        """The card's picture behind its row, or None (no picture yet, or pictures are off)."""
+        width = self.px(WIDTH - 12) - x
+        key = card_id, width, h, dim
+        if key not in self.pictures:
+            tile = self.art.get("tile", card_id) if self.art else None
+            if tile is None:
+                return None
+            from PIL import ImageTk
+            from .art import tile_picture
+            self.pictures[key] = ImageTk.PhotoImage(tile_picture(self.art.Image, tile, width, h, GROUND, dim))
+        return self.pictures[key]
 
     def heading(self, key, text):
         """The title of a list that a click hides or shows. True when the list is open."""
@@ -393,6 +425,52 @@ class Panel:
             elif not visible:
                 self._move(-10000, -10000)
 
+class Preview:
+    """The whole card, next to the panel, while the mouse is over its name."""
+
+    def __init__(self, root, art):
+        self.art, self.shown, self.photo = art, None, None
+        self.win = tk.Toplevel(root, bg=Marks.KEY)
+        self.win.overrideredirect(True)
+        self.win.attributes("-topmost", True)
+        try:
+            self.win.attributes("-transparentcolor", Marks.KEY)     # the round corners of the card
+        except tk.TclError:
+            pass
+        self.label = tk.Label(self.win, bg=Marks.KEY, bd=0)
+        self.label.pack()
+        self.win.geometry("+-10000+-10000")
+        float_above(self.win, see_through=True)
+
+    def show(self, name, panel, y):
+        """`name` None hides it. Comes back with False when the picture is still on its way."""
+        card = cards._by_name().get(name) if name else None
+        picture = self.art.get("card", card.card_id) if card else None
+        if picture is None:
+            self.shown = None
+            self.win.geometry("+-10000+-10000")
+            return card is None
+        width = panel.px(230)
+        height = round(picture.height * width / picture.width)
+        if self.shown != (name, width):
+            from PIL import ImageTk
+            Image = self.art.Image
+            small = picture.resize((width, height), Image.LANCZOS)
+            flat = Image.new("RGB", small.size, Marks.KEY)
+            # Windows leaves out the key colour exactly; half see-through edges would show a rim.
+            flat.paste(small.convert("RGB"), (0, 0), small.getchannel("A").point(lambda a: 255 if a > 110 else 0))
+            self.photo = ImageTk.PhotoImage(flat)
+            self.label.configure(image=self.photo)
+            self.shown = name, width
+        # Beside the panel, on the side facing the middle of the game.
+        left = panel.at[0] if panel.at else 0
+        middle = (panel.area.x + panel.area.width / 2) if panel.area else self.win.winfo_screenwidth() / 2
+        x = left + panel.px(WIDTH) + panel.px(6) if left < middle else left - width - panel.px(6)
+        top = min(max(y - height // 2, 0), self.win.winfo_screenheight() - height)
+        self.win.geometry(f"{width}x{height}+{round(x)}+{round(top)}")
+        return True
+
+
 def draw_enemy(p, pic):
     hand = pic["enemy_hand"]
     p.begin(f"{len(hand)} in hand, {pic['enemy_deck']} in deck")
@@ -405,6 +483,13 @@ def draw_enemy(p, pic):
                 notes.setdefault((slot.note, slot.card or slot.source), []).append(str(i))
         for (note, card), places in notes.items():
             p.text(f"Card{'s' if len(places) > 1 else ''} {', '.join(places)}: {note}", INK, p.small, 4, card)
+    if pic.get("mode"):
+        p.rule()
+        p.text(f"{pic['mode']}: no deck guesses, these aren't normal decks. Not saved.", SOFT, p.small)
+    if pic["copied"]:
+        p.rule()
+        p.row(None, "Azalina: 20 copies from my deck", "",
+              detail="Random cards from: " + ", ".join(sorted(pic["copied"])) + ". My own deck is unchanged.")
     if pic["enemy_totals"]:
         p.rule()
         p.totals(pic["enemy_totals"])
@@ -419,7 +504,8 @@ def draw_enemy(p, pic):
         if pic["unfamiliar"]:
             p.text("I don't know this deck. Don't trust these.", WARN, p.small, 4)
         for name, chance in pic["guesses"]:
-            p.row(None, name, f"{chance:.0%}", bar=chance / .25, dim=pic["unfamiliar"])
+            copy = "my card, " if name in pic["copied"] else ""
+            p.row(None, name, f"{copy}{chance:.0%}", bar=chance / .25, dim=pic["unfamiliar"])
     p.played("#enemy", "They played", pic["enemy_played"], 0.19)
     p.end()
 
@@ -430,12 +516,31 @@ def draw_deck(p, pic):
     if pic["my_totals"]:
         p.totals(pic["my_totals"])
         p.rule()
+    # When a card that draws is open, the list below shows what it can get.
+    reach = {"hand:" + name: chances for name, _, chances in pic["hand_draws"]}
+    reach.update(pic["draws"])
+    reach = reach.get(p.opened)
+    if pic["hand_draws"]:
+        if p.heading("#draws", "My hand can get from the deck"):
+            for name, short, chances in pic["hand_draws"]:
+                hint = "Only cards that were shuffled in later." if not chances and "added" in short else \
+                    "No card for this is left in my deck." if not chances else \
+                    "Bright below: what it can offer." if None in chances.values() else \
+                    "Bright below, with the chance to get at least one."
+                p.row(None, name, short, detail=hint, key="hand:" + name)
+        p.rule()
     if not pic["deck"]:
-        p.text("No deck list found for this match." if size else "The deck is empty.", SOFT, p.small)
+        p.text(f"{pic['mode']}: the game doesn't log this deck." if pic.get("mode") and size else
+               "No deck list found for this match." if size else "The deck is empty.", SOFT, p.small)
     for card in pic["deck"]:
-        p.row(card["cost"], card["name"], f"\u00d7{card['count']}" if card["count"] > 1 else "")
+        right = f"\u00d7{card['count']}" if card["count"] > 1 else ""
+        if reach and reach.get(card["name"]) is not None:
+            right = f"{right}   {reach[card['name']]:.0%}".strip()
+        p.row(card["cost"], card["name"], right,
+              dim=reach is not None and card["name"] not in reach and card["name"] != p.opened)
     if pic["added"] > 0:
-        p.text(f"+ {pic['added']} cards that were shuffled in", SOFT, p.small)
+        by = ", ".join(f"{n} \u00d7{k}" if k > 1 else n for n, k in pic["added_by"].items() if n != "?")
+        p.text(f"+ {pic['added']} shuffled in{f' (by {by})' if by else ''}", SOFT, p.small)
     if pic["gone"]:
         p.text(f"{pic['gone']} of these left unseen (stolen or burned)", WARN, p.small)
     p.played("#mine", "I played", pic["my_played"], 0.06)
@@ -540,7 +645,7 @@ def _program_of(window):
 class Overlay:
     READ_MS, FOLLOW_MS = 500, 100       # read the log twice a second, follow the window faster
 
-    def __init__(self, tail, match, guesser, settings, always=False, marks=True, archive=None):
+    def __init__(self, tail, match, guesser, settings, always=False, marks=True, archive=None, art=None):
         if sys.platform == "win32":
             try:
                 ctypes.windll.shcore.SetProcessDpiAwareness(1)      # sharp text on scaled screens
@@ -552,7 +657,10 @@ class Overlay:
         self.settings, self.always, self.last = settings, always, None
         self.archive, self.news = archive, ""
         self.game, self.found = GameWindow(self.root), False
-        make = lambda *a: Panel(self.root, *a, settings, self._changed, self.root.destroy)
+        self.art = art if art and art.ok else None
+        self.preview = Preview(self.root, self.art) if self.art else None
+        self.hovered = None
+        make = lambda *a: Panel(self.root, *a, settings, self._changed, self.root.destroy, self.art, self._hover)
         self.enemy = make("enemy", "Enemy", ENEMY, (0.004, 0.17))
         self.deck = make("deck", "My deck", ME, (0.996, 0.012))
         self.panels = (self.enemy, self.deck)
@@ -560,6 +668,11 @@ class Overlay:
             self.marks = Marks(self.root) if marks else None
         except tk.TclError:
             self.marks = None           # no see-through windows here
+
+    def _hover(self, name, panel, y):
+        self.hovered = (name, panel, y) if name else None
+        if self.preview:
+            self.preview.show(name, panel, y)
 
     def _changed(self):
         self.settings.save()
@@ -582,6 +695,11 @@ class Overlay:
             self.match.feed(self.tail.poll())
             self._save_finished()
             self.draw()
+            if self.art and self.art.fresh:         # pictures arrived in the background
+                self.art.fresh = False
+                self.draw(force=True)
+                if self.hovered:
+                    self._hover(*self.hovered)
         except Exception as e:          # keep the panels alive; the next log line may fix it
             print(f"overlay: {type(e).__name__}: {e}", file=sys.stderr)
         self.root.after(self.READ_MS, self.read)

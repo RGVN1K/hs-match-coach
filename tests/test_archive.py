@@ -81,3 +81,20 @@ def test_catch_up_saves_finished_matches_and_leaves_the_running_one(tmp_path):
     archive = Archive(tmp_path / "data")
     assert len(archive.catch_up(tmp_path / "logs")) == 1
     assert archive.catch_up(tmp_path / "logs") == []
+
+
+def test_arena_and_brawl_are_not_saved(tmp_path):
+    archive = Archive(tmp_path)
+    for mode in ("GT_ARENA", "GT_TAVERNBRAWL", "GT_VS_AI"):
+        lines = [x.replace("GameType=GT_RANKED", f"GameType={mode}") for x in LINES]
+        assert archive.save(START, lines, CARDS, "") is None
+    assert not (tmp_path / "matches.csv").exists() and not archive.file(START).exists()
+    casual = [x.replace("GameType=GT_RANKED", "GameType=GT_CASUAL") for x in LINES]
+    assert archive.save(START, casual, CARDS, "")
+
+
+def test_mode_names():
+    from hscoach import modes
+    assert modes.normal("GT_RANKED") and modes.normal("CASUAL") and modes.normal("")
+    assert not modes.normal("GT_ARENA") and not modes.normal("UNDERGROUND_ARENA")
+    assert modes.name("GT_FSG_BRAWL") == "Tavern Brawl" and modes.name("GT_ARENA") == "Arena"

@@ -5,7 +5,7 @@ rebuilds the match turn by turn, and turns your old matches into a dataset for p
 opponent's deck.
 
 It never clicks, never plays, and never touches the game's memory or network traffic. It only
-reads the text files the game writes.
+reads the text files the game writes. The one thing it downloads is card pictures, see below.
 
 ![Match report: health of both players by turn, a missed lethal of 15 damage against 14 health, and the board at that moment](docs/report.png)
 
@@ -117,7 +117,8 @@ points, five +4.6, ten +5.1. Counting a list as one match of today worked best. 
 stand-in, because those decks come from my own later opponents. The real effect is measured by
 `evaluate` on matches played after the lists were added.
 
-The lists are not in this repository: they belong to the sites they come from.
+The lists are not in this repository: they belong to the sites they come from. Mine are copied by hand
+from HSReplay.net, for personal use and with their written permission. Thanks!
 
 ### How the test stays honest
 
@@ -180,8 +181,24 @@ The panels are ordinary windows that float above the game. The program reads the
   mouse passes through them. `--no-marks` turns them off.
 - **Played cards** of both sides. Grey ones did not start in the deck. Using a location again or
   replaying a card after a rewind does not count twice. A face-down secret stays unnamed.
+- **Game modes.** Arena, Tavern Brawl and Practice don't use normal decks. Those matches are followed
+  in the panels (hand, played cards, totals) but make no deck guesses and are never saved, so they
+  can't teach the model wrong decks. My own deck is not shown there, because the game only logs
+  decks of Ranked and Casual. The guesses learn from Ranked only.
+- **Card pictures** sit behind each card name, and the whole card appears beside the panel while the
+  mouse is over a name. They come from [HearthstoneJSON](https://hearthstonejson.com/), which
+  HearthSim offers for free use, and are downloaded once into `data/art`, never published: the
+  pictures belong to Blizzard. This is the only thing the program does online; `--no-art` turns it off.
+- **What can this card draw?** Cards in my hand that take something from my deck are listed on top. A
+  click dims everything in the deck list that they can't get and shows the chance for the rest. It
+  works for cards in the deck list too. The rule comes from the card's text ("Draw a spell that costs
+  (5) or more"); a text that isn't fully understood is left out instead of guessed. In real
+  matches, 95 of 99 cards really drawn fit the rule.
 - **Closest deck list** names the saved list that fits the cards shown so far, once three cards are known
   and at least 70% fit. A click shows which of its cards have not appeared yet.
+- **Azalina** fills half of the opponent's deck with copies of random cards from mine, and the game
+  shows her before turn 1. The panel says so and lets those cards into the guesses. It does not say
+  which cards in their hand are copies: only the log knows that, the screen doesn't.
 - **Running totals** appear when a card in my deck, or one the enemy showed, depends on them: Heralds,
   Imbues, Rafaams (and which are still missing), cards played for 2 Mana, dead minions with a
   Deathrattle, completed Rituals, the size of the next Void Soul and others, for both players. Every
