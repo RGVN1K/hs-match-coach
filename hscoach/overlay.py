@@ -471,6 +471,39 @@ class Preview:
         return True
 
 
+def draw_attention(p, a):
+    """Facts to keep in mind. Never a move to make."""
+    rows = []
+    from .attention import SHOW_CLEAR, STRONG_CLEAR
+    if a["clear"] and a["clear"][0] >= SHOW_CLEAR:
+        chance, which = a["clear"]
+        rows.append(("Board clear next turn", f"{chance:.0%}",
+                     "Most likely: " + ", ".join(f"{c} {p:.0%}" for c, p in which) + ".", chance >= STRONG_CLEAR))
+    d = a["damage"]
+    if d["board"] or d["lethal"]:
+        detail = f"Their board can attack for {d['board']} next turn; I have {d['health']} with Armor. Taunts not counted."
+        if d["burn"]:
+            detail += " Burn they may have: " + ", ".join(f"{c} {dmg} ({p:.0%})" for c, dmg, p in d["burn"]) + "."
+        warn = d["board"] >= d["health"] or bool(d["lethal"])
+        right = "lethal on board" if d["board"] >= d["health"] else \
+            f"{d['board']} + burn" if d["lethal"] else f"{d['board']} / {d['health']}"
+        rows.append(("Their damage", right, detail, warn))
+    hidden, secrets = a["secrets"]
+    if hidden:
+        rows.append((f"Secret{'s' if hidden > 1 else ''} face down: {hidden}", "",
+                     "Decks like theirs have played: " + ", ".join(secrets) + "." if secrets else
+                     "No secret of this class was seen in decks like theirs.", False))
+    if not rows:
+        return
+    p.rule()
+    p.text("Keep in mind", SOFT, p.small, 4)
+    for title, right, detail, warn in rows:
+        top = p.y
+        p.row(None, title, right, detail=detail, key="att:" + title)
+        if warn:                                    # a mark at the left edge, not a colour on the text
+            p.canvas.create_rectangle(p.px(4), top + p.px(2), p.px(7), top + p.px(19), fill=WARN, width=0)
+
+
 def draw_enemy(p, pic):
     hand = pic["enemy_hand"]
     p.begin(f"{len(hand)} in hand, {pic['enemy_deck']} in deck")
@@ -493,6 +526,8 @@ def draw_enemy(p, pic):
     if pic["enemy_totals"]:
         p.rule()
         p.totals(pic["enemy_totals"])
+    if pic.get("attention"):
+        draw_attention(p, pic["attention"])
     if pic["closest"]:
         c = pic["closest"]
         p.rule()

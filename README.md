@@ -115,7 +115,9 @@ How much could that help? I simulated it on June-July 2026: for each match, the 
 of the same class that I met in other matches during the next 45 days. Two extra decks gave +3.0
 points, five +4.6, ten +5.1. Counting a list as one match of today worked best. This is an optimistic
 stand-in, because those decks come from my own later opponents. The real effect is measured by
-`evaluate` on matches played after the lists were added.
+`evaluate` on matches played after the lists were added: on the first 10 such matches, 47.5% without
+the lists and 68.8% with them (+21 points, interval +7 to +38). A list counts only from the moment
+`decks.txt` was saved, so no test match can know a list from its own future.
 
 The lists are not in this repository: they belong to the sites they come from. Mine are copied by hand
 from HSReplay.net, for personal use and with their written permission. Thanks!
@@ -194,6 +196,11 @@ The panels are ordinary windows that float above the game. The program reads the
   works for cards in the deck list too. The rule comes from the card's text ("Draw a spell that costs
   (5) or more"); a text that isn't fully understood is left out instead of guessed. In real
   matches, 95 of 99 cards really drawn fit the rule.
+- **Keep in mind** lists facts about the opponent, never a move: the chance of a board clear next
+  turn, what their board can hit me for (plus burn they may have, if their mana allows), and the
+  secrets decks like theirs play. A board clear is told apart from slower effects by its text. The
+  chance is checked like the guesses: in Standard Aug-Dec 2026, when it said 14% a clear came 14% of
+  the time, when it said 24% it came 28%. `evaluate` prints this check too. It shows from 10%.
 - **Closest deck list** names the saved list that fits the cards shown so far, once three cards are known
   and at least 70% fit. A click shows which of its cards have not appeared yet.
 - **Azalina** fills half of the opponent's deck with copies of random cards from mine, and the game

@@ -10,7 +10,7 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from hearthstone.deckstrings import Deck
@@ -30,6 +30,11 @@ class DeckList:
     hero_class: str = ""
     format: str = ""
     cards: Counter = field(default_factory=Counter)      # card name -> copies
+    since: datetime = None      # from when it may be used; tests on older matches must not see it
+
+    @property
+    def known_from(self):
+        return self.since or datetime.combine(self.added + timedelta(days=1), datetime.min.time())
 
 
 def decode(code, name="", added=None):
@@ -54,21 +59,24 @@ def decode(code, name="", added=None):
 
 def read(text, default_date=None):
     """Every deck in a text: whole blocks as the game copies them, or bare codes."""
-    out, name, added = [], "", None
+    out, name, added, since = [], "", None, None
     for line in text.splitlines():
         if line.startswith("###"):
-            name, added = line.strip("# \t"), None
+            name, added, since = line.strip("# \t"), None, None
         elif line.startswith("# Added:"):
             try:
-                added = date.fromisoformat(line.split(":", 1)[1].strip())
+                value = line.split(":", 1)[1].strip()
+                since = datetime.fromisoformat(value) if " " in value else None
+                added = since.date() if since else date.fromisoformat(value)
             except ValueError:
                 pass
         else:
             for code in _CODE.findall(line):
                 deck = decode(code, name, added or default_date)
                 if deck:
+                    deck.since = since
                     out.append(deck)
-                    name, added = "", None
+                    name, added, since = "", None, None
     return out
 
 
@@ -79,8 +87,12 @@ class DeckFile:
     def load(self):
         if not self.path.exists():
             return []
-        changed = date.fromtimestamp(self.path.stat().st_mtime)
-        return read(self.path.read_text(encoding="utf-8-sig"), changed)
+        changed = datetime.fromtimestamp(self.path.stat().st_mtime)
+        decks = read(self.path.read_text(encoding="utf-8-sig"), changed.date())
+        for d in decks:
+            if d.since is None and d.added == changed.date():
+                d.since = changed           # older files kept only the day; the file says when
+        return decks
 
     def add(self, text):
         """Add the decks in `text`. A deck that is there already gets today's date: still played.
@@ -91,9 +103,10 @@ class DeckFile:
         for deck in read(text):
             key = frozenset(deck.cards.items())
             if key in known:
-                known[key].added = date.today()
+                known[key].added, known[key].since = date.today(), datetime.now().replace(microsecond=0)
                 again.append(known[key])
             else:
+                deck.since = datetime.now().replace(microsecond=0)
                 known[key] = deck
                 new.append(deck)
         if new or again:
@@ -103,7 +116,7 @@ class DeckFile:
     def _write(self, decks):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         decks = sorted(decks, key=lambda d: (d.hero_class, d.name))
-        blocks = [f"### {d.name}\n# Class: {d.hero_class.title()}, {d.format.title()}\n# Added: {d.added}\n{d.code}\n"
+        blocks = [f"### {d.name}\n# Class: {d.hero_class.title()}, {d.format.title()}\n# Added: {d.since or d.added}\n{d.code}\n"
                   for d in decks]
         self.path.write_text("\n".join(blocks), encoding="utf-8")
 
@@ -120,7 +133,7 @@ def as_past_decks(decks, fmt, matches=()):
     for d in decks:
         if d.format == fmt:
             names = list(d.cards) + [p for c in d.cards for p in cards.package_of(c) if p in started]
-            out.append(PastDeck("list:" + d.name, datetime.combine(d.added, datetime.min.time()),
+            out.append(PastDeck("list:" + d.name, d.known_from,
                                 d.hero_class, 0, dict.fromkeys(names, 0)))
     return out
 

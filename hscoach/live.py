@@ -14,7 +14,7 @@ from hslog import LogParser
 from hslog.export import FriendlyPlayerExporter
 from hslog.packets import Block, ChangeEntity, FullEntity, ShowEntity
 
-from . import cards, counters, draws, effects, modes
+from . import attention, cards, counters, draws, effects, modes
 from .match import _Recorder
 from .sources import _NEW_GAME, _line_time, read_decks_log
 
@@ -335,6 +335,30 @@ class LiveMatch:
     def game_type(self):
         return modes.clean((self.parser.game_meta if self.parser else {}).get("GameType", 0))
 
+    def attention(self, guesser, seen):
+        """See attention.py. Only public facts go in: the boards, health, mana, secrets face down."""
+        r = self.recorder
+        chances = guesser.chances
+        board = 0
+        for e in r.opp.in_zone(Zone.PLAY):
+            t = e.tags
+            if e.type == CardType.MINION and not (t.get(GameTag.FROZEN) or t.get(GameTag.DORMANT)
+                                                 or t.get(GameTag.CANT_ATTACK)):
+                board += t.get(GameTag.ATK, 0) * (2 if t.get(GameTag.WINDFURY) else 1)
+            elif e.type == CardType.WEAPON:
+                board += t.get(GameTag.ATK, 0)
+        hero = r.me.hero.tags
+        health = hero.get(GameTag.HEALTH, 30) - hero.get(GameTag.DAMAGE, 0) + hero.get(GameTag.ARMOR, 0)
+        mana = min(r.opp.tags.get(GameTag.RESOURCES, 0) + 1, 10)
+        hidden = sum(1 for e in r.opp.in_zone(Zone.SECRET) if e.tags.get(GameTag.SECRET) and not e.card_id)
+        secrets = []
+        if hidden:
+            shown = {cards.card_name(e.card_id) for e in r.opp.in_zone(Zone.SECRET) if e.card_id}
+            known = set(chances) | seen
+            secrets = sorted(c for c in known if attention.is_secret(c) and c not in shown)
+        return dict(clear=attention.board_clear(chances), damage=attention.damage(board, health, chances, mana),
+                    secrets=(hidden, secrets))
+
     def picture(self, guesser=None):
         """Plain data for the overlay, or None when there is no match to show."""
         r = self.recorder
@@ -353,7 +377,7 @@ class LiveMatch:
                    added=added, enemy_class=cards.hero_class(r.opp.starting_hero.initial_card_id),
                    enemy_hand=r.enemy_hand(), enemy_deck=sum(1 for _ in r.opp.in_zone(Zone.DECK)),
                    enemy_played=r.played(False), my_played=r.played(True),
-                   enemy_totals=r.totals(False), my_totals=r.totals(True), guesses=[], unfamiliar=False, closest=None,
+                   enemy_totals=r.totals(False), my_totals=r.totals(True), guesses=[], unfamiliar=False, closest=None, attention=None,
                    copied=r.copied_from_me())
         out["added_by"] = r.added_to_my_deck() if added > 0 else {}
         left_now = {c["name"]: c["count"] for c in deck}
@@ -376,6 +400,7 @@ class LiveMatch:
                                        self.format, r.enemy_turns_done())
                 best = {**dict(out["guesses"]), **extra}
                 out["guesses"] = sorted(best.items(), key=lambda x: (-x[1], x[0]))[:6]
+            out["attention"] = self.attention(guesser, seen)
             out["closest"] = guesser.closest_list(self.format, out["enemy_class"], seen & set(guesser.costs))
         return out
 
@@ -385,7 +410,7 @@ class Guesser:
 
     def __init__(self, data_dir, now=None):
         from .predict import Predictor
-        self.fixed, self.model, self.formats = now, Predictor(), {}
+        self.fixed, self.model, self.formats, self.chances = now, Predictor(), {}, {}
         self.costs = cards.collectible_costs()
         self.data_dir = data_dir
         self.reload()
@@ -436,12 +461,14 @@ class Guesser:
             return [], False
         if key == self._last[0]:
             return self._last[1]
+        self.chances = {}
         decks, timing, lists = self.formats[fmt]
         past = history(decks, enemy_class, self.now) + history(lists, enemy_class, self.now)
         if len(past) < MIN_HISTORY:
             return [], False
         chance = {c: chance_to_appear(p) * timing.next_turn(c, turns_done)
                   for c, p in self.model.predict(past, seen, self.now).items() if c in self.costs}
+        self.chances = chance                 # all of them, for attention.py
         best = sorted(chance, key=lambda c: (-chance[c], c))[:top]
         result = ([(c, chance[c]) for c in best],
                   self.model.unfamiliar(past, seen, self.now) > UNFAMILIAR)

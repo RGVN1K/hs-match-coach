@@ -20,7 +20,7 @@ from pathlib import Path
 
 from .cards import collectible_costs
 from .decklists import DeckFile, as_past_decks
-from .predict import UNFAMILIAR, Predictor, Timing, history, load_decks
+from .predict import UNFAMILIAR, Predictor, Timing, chance_to_appear, history, load_decks
 
 SEASON_START = datetime(2026, 1, 1)     # older matches are from a different card pool
 TEST_START = datetime(2026, 8, 1)
@@ -33,6 +33,7 @@ PERIODS = [
 ]
 MIN_HISTORY = 5
 MIN_MATCHES = 50
+MIN_FRESH = 10         # the newest matches are shown earlier, with their wide intervals
 METHODS = ("class average", "nearest deck", "bayes", "bayes + timing")
 BEST = METHODS[-1]
 
@@ -132,6 +133,33 @@ def _section(title, rows):
     return out + [""]
 
 
+def clear_check(decks, start, end):
+    """Does "board clear next turn: X%" come true X% of the time? See attention.py."""
+    from .attention import board_clear, is_clear
+    from .cards import collectible_costs
+    model, costs, bins = Predictor(), collectible_costs(), {}
+    for d in (d for d in decks if start <= d.date < end):
+        past = history(decks, d.opp_class, d.date)
+        if len(past) < MIN_HISTORY:
+            continue
+        timing = Timing([x for x in decks if x.date < d.date], costs)
+        for t in range(1, min(d.turns, 10)):
+            seen = {c for c, x in d.first_seen.items() if x <= t}
+            chances = {c: chance_to_appear(p) * timing.next_turn(c, t)
+                       for c, p in model.predict(past, seen, d.date).items() if c in costs}
+            found = board_clear(chances)
+            if found:
+                b = bins.setdefault(min(int(found[0] * 10), 3), [0, 0, 0.0])
+                b[0] += 1
+                b[1] += any(is_clear(c) and x == t + 1 for c, x in d.first_seen.items())
+                b[2] += found[0]
+    lines = ["   board clear next turn, said vs came:"]
+    for k, (n, came, said) in sorted(bins.items()):
+        if n >= 10:
+            lines.append(f"     said {said / n:4.0%} on average ({n:>4} times)   came {came / n:4.0%}")
+    return lines
+
+
 def run(data_dir):
     out, saved = [], []
     cache = {}
@@ -142,19 +170,27 @@ def run(data_dir):
         rows = collect(decks, start, end, collectible_names())
         lists = as_past_decks(DeckFile(data_dir).load(), fmt, decks)
         played = len({r["match"] for r in rows})
-        if played < MIN_MATCHES:
+        small = start == FRESH_START and MIN_FRESH <= played < MIN_MATCHES
+        if played < MIN_MATCHES and not small:
             out += [f"== {title}: {played} so far. Shown from {MIN_MATCHES} on; a result from "
                     "a handful of matches would be noise.", ""]
             continue
-        out += _section(title, rows)
+        out += _section(title + (" (few matches: read the intervals)" if small else ""), rows)
+        out[-1:] = clear_check(decks, start, end) + [""]
         if start == FRESH_START and lists:      # older matches can't use lists from today
-            best = [r for r in rows if r["method"] == BEST]
-            more = [r for r in collect(decks, start, end, collectible_names(), lists=lists) if r["method"] == BEST]
-            same = {r["match"] for r in best}
-            more = [r for r in more if r["match"] in same]
-            lo, hi = interval(more, best)
-            out[-1:] = [f"   with deck lists: {rate(more):.1%}, {100 * (rate(more) - rate(best)):+.1f} points"
-                        f"   ({100 * lo:+.1f} to {100 * hi:+.1f})", ""]
+            # Only matches played after the lists were added, with and without them.
+            first = min(d.date for d in lists)
+            when = {d.match_id: d.date for d in decks}
+            best = [r for r in rows if r["method"] == BEST and when.get(r["match"], first) >= first]
+            more = [r for r in collect(decks, max(start, first), end, collectible_names(), lists=lists)
+                    if r["method"] == BEST]
+            same = {r["match"] for r in best} & {r["match"] for r in more}
+            best, more = [r for r in best if r["match"] in same], [r for r in more if r["match"] in same]
+            if same:
+                lo, hi = interval(more, best)
+                out[-1:] = [f"   {len(same)} matches since the deck lists were added: {rate(best):.1%} without them,"
+                            f" {rate(more):.1%} with them, {100 * (rate(more) - rate(best)):+.1f} points"
+                            f"   ({100 * lo:+.1f} to {100 * hi:+.1f})", ""]
         saved += [dict(period=title, **r) for r in rows]
     if saved:
         with open(Path(data_dir) / "evaluation.csv", "w", newline="", encoding="utf-8") as f:

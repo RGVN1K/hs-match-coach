@@ -69,3 +69,17 @@ def test_closest_list_stays_silent_when_nothing_fits():
     assert closest(lists, "STANDARD", "MAGE", {"Fireball", "Flamestrike", "Arcane Missiles", "Blizzard"})[1] == 3
     assert closest(lists, "STANDARD", "MAGE", {"Fireball", "Blizzard", "Frostbolt"}) is None
     assert closest(lists, "STANDARD", "PRIEST", {"Fireball", "Flamestrike", "Arcane Missiles"}) is None
+
+
+def test_a_list_is_used_only_from_the_moment_it_was_saved(tmp_path):
+    import os
+    file = DeckFile(tmp_path)
+    file.path.write_text(f"### Burn\n# Added: 2026-12-17\n{MAGE}\n", encoding="utf-8")
+    saved = datetime(2026, 12, 17, 13, 50).timestamp()
+    os.utime(file.path, (saved, saved))
+    deck, = file.load()
+    assert deck.known_from == datetime(2026, 12, 17, 13, 50)           # the file's own time
+    os.utime(file.path, (saved + 86400, saved + 86400))
+    assert file.load()[0].known_from == datetime(2026, 12, 18)         # else the end of that day
+    file.add(code({"Fireball": 1}))
+    assert "# Added: " + str(date.today()) + " " in file.path.read_text(encoding="utf-8")
