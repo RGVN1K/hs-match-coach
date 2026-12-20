@@ -27,3 +27,27 @@ def test_lethal_needs_the_mana_and_the_damage():
     d = damage(board=5, health=10, chances={"Fireball": .1, "Pyroblast": .1, "Frostbolt": .1}, mana=5)
     assert [c for c, _, _ in d["lethal"]] == ["Fireball"]            # Pyroblast costs 10
     assert damage(board=10, health=10, chances={}, mana=5)["board"] == 10
+
+
+def test_no_board_clear_when_my_board_is_empty_or_out_of_reach():
+    chances = {"Flamestrike": .3, "Shadow Word: Ruin": .3}
+    assert board_clear(chances, attacks=[]) is None
+    chance, which = board_clear(chances, attacks=[2, 3])                # Ruin needs 5+ Attack
+    assert [c for c, _ in which] == ["Flamestrike"] and abs(chance - .3) < 1e-9
+    assert len(board_clear(chances, attacks=[6])[1]) == 2
+
+
+def test_their_hero_power_counts_as_damage():
+    from hscoach.attention import hero_power
+    assert hero_power("DIE, INSECT!") == 8 and hero_power("Fireblast") == 1
+    assert hero_power("Lesser Heal") == 0 and hero_power("Blessing of the Moon") == 0
+    d = damage(board=3, health=10, chances={}, mana=5, power=8)
+    assert d["board"] == 11 and d["power"] == 8
+
+
+def test_deck_counts_only_when_they_matter():
+    from hscoach.attention import decks
+    assert decks(22, 25) is None                       # close and both have plenty
+    assert decks(22, 49) == dict(mine=22, theirs=49, low=False)   # Azalina: 40 cards against 30
+    assert decks(8, 9) == dict(mine=8, theirs=9, low=False)       # both running out
+    assert decks(4, 30)["low"]                          # I am nearly out

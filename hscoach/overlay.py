@@ -481,7 +481,9 @@ def draw_attention(p, a):
                      "Most likely: " + ", ".join(f"{c} {p:.0%}" for c, p in which) + ".", chance >= STRONG_CLEAR))
     d = a["damage"]
     if d["board"] or d["lethal"]:
-        detail = f"Their board can attack for {d['board']} next turn; I have {d['health']} with Armor. Taunts not counted."
+        power = f", {d['power']} of it from their Hero Power" if d.get("power") else ""
+        detail = (f"Their board can attack for {d['board']} next turn{power}; I have {d['health']} with Armor. "
+                  "Taunts not counted.")
         if d["burn"]:
             detail += " Burn they may have: " + ", ".join(f"{c} {dmg} ({p:.0%})" for c, dmg, p in d["burn"]) + "."
         warn = d["board"] >= d["health"] or bool(d["lethal"])
@@ -493,6 +495,12 @@ def draw_attention(p, a):
         rows.append((f"Secret{'s' if hidden > 1 else ''} face down: {hidden}", "",
                      "Decks like theirs have played: " + ", ".join(secrets) + "." if secrets else
                      "No secret of this class was seen in decks like theirs.", False))
+    k = a.get("decks")
+    if k:
+        rows.append(("Cards in deck", f"{k['mine']} / {k['theirs']}",
+                     f"I have {k['mine']} cards left, they have {k['theirs']}. With one draw a turn, "
+                     f"fatigue starts for me in {k['mine'] + 1} turns and for them in {k['theirs'] + 1}.",
+                     k["low"]))
     if not rows:
         return
     p.rule()

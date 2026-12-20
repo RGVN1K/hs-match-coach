@@ -197,9 +197,12 @@ The panels are ordinary windows that float above the game. The program reads the
   (5) or more"); a text that isn't fully understood is left out instead of guessed. In real
   matches, 95 of 99 cards really drawn fit the rule.
 - **Keep in mind** lists facts about the opponent, never a move: the chance of a board clear next
-  turn, what their board can hit me for (plus burn they may have, if their mana allows), and the
-  secrets decks like theirs play. A board clear is told apart from slower effects by its text. The
-  chance is checked like the guesses: in Standard Aug-Dec 2026, when it said 14% a clear came 14% of
+  turn (only when I have minions it can reach), what their board and Hero Power can hit me for (plus
+  burn they may have, if their mana allows), and the secrets decks like theirs play. A board clear is told apart from slower effects by its text. The
+  chance is honest but weak: on newer matches it beats "always say the average" only a little
+(Brier 0.102 against 0.109). Opponents play clears far more often into a full board (2% of their
+turns with my board empty, 24% with four or more minions), but adding my board size to the model
+made it worse on newer matches, so only the empty board is used. The chance is checked like the guesses: in Standard Aug-Dec 2026, when it said 14% a clear came 14% of
   the time, when it said 24% it came 28%. `evaluate` prints this check too. It shows from 10%.
 - **Closest deck list** names the saved list that fits the cards shown so far, once three cards are known
   and at least 70% fit. A click shows which of its cards have not appeared yet.

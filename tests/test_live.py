@@ -179,3 +179,15 @@ def test_arena_is_followed_without_guesses_or_an_old_deck():
     ranked.feed(LINES[:len(LINES) // 2])
     ranked.feed([])
     assert ranked.picture()["mode"] == "" and ranked.picture()["deck"]
+
+
+def test_next_mana_uses_the_games_cap():
+    from types import SimpleNamespace
+    from hearthstone.enums import GameTag
+    from hscoach.live import next_mana
+    p = lambda **t: SimpleNamespace(tags={getattr(GameTag, k): v for k, v in t.items()})
+    assert next_mana(p(RESOURCES=4)) == 5
+    assert next_mana(p(RESOURCES=10)) == 10                    # normal cap
+    assert next_mana(p(RESOURCES=10, MAXRESOURCES=10)) == 10
+    assert next_mana(p(RESOURCES=17, MAXRESOURCES=20)) == 18   # Ysera, Emerald Aspect: cap 20
+    assert next_mana(p(RESOURCES=20, MAXRESOURCES=20)) == 20

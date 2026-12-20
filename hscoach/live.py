@@ -56,6 +56,13 @@ class LogTail:
         return [x.decode("utf-8", errors="replace").rstrip("\r") for x in lines]
 
 
+def next_mana(player):
+    """Mana the player will have next turn. The cap is usually 10, but cards can raise it
+    (Ysera, Emerald Aspect: +5 for both players), and the game logs the cap as MAXRESOURCES."""
+    t = player.tags
+    return min(t.get(GameTag.RESOURCES, 0) + 1, t.get(GameTag.MAXRESOURCES, 10) or 10)
+
+
 class LiveRecorder(_Recorder):
     """The match recorder, minus lethal search, plus bookkeeping about the enemy hand."""
 
@@ -339,8 +346,13 @@ class LiveMatch:
         """See attention.py. Only public facts go in: the boards, health, mana, secrets face down."""
         r = self.recorder
         chances = guesser.chances
-        board = 0
+        board, power = 0, 0
+        mana = next_mana(r.opp)
         for e in r.opp.in_zone(Zone.PLAY):
+            if e.type == CardType.HERO_POWER and e.card_id:
+                power = attention.hero_power(cards.card_name(e.card_id))
+                if (cards.cost_of(cards.card_name(e.card_id)) or 0) > mana:
+                    power = 0
             t = e.tags
             if e.type == CardType.MINION and not (t.get(GameTag.FROZEN) or t.get(GameTag.DORMANT)
                                                  or t.get(GameTag.CANT_ATTACK)):
@@ -349,15 +361,18 @@ class LiveMatch:
                 board += t.get(GameTag.ATK, 0)
         hero = r.me.hero.tags
         health = hero.get(GameTag.HEALTH, 30) - hero.get(GameTag.DAMAGE, 0) + hero.get(GameTag.ARMOR, 0)
-        mana = min(r.opp.tags.get(GameTag.RESOURCES, 0) + 1, 10)
         hidden = sum(1 for e in r.opp.in_zone(Zone.SECRET) if e.tags.get(GameTag.SECRET) and not e.card_id)
         secrets = []
         if hidden:
             shown = {cards.card_name(e.card_id) for e in r.opp.in_zone(Zone.SECRET) if e.card_id}
             known = set(chances) | seen
             secrets = sorted(c for c in known if attention.is_secret(c) and c not in shown)
-        return dict(clear=attention.board_clear(chances), damage=attention.damage(board, health, chances, mana),
-                    secrets=(hidden, secrets))
+        mine = [e.tags.get(GameTag.ATK, 0) for e in r.me.in_zone(Zone.PLAY) if e.type == CardType.MINION]
+        return dict(clear=attention.board_clear(chances, mine),
+                    damage=attention.damage(board, health, chances, mana, power=power),
+                    secrets=(hidden, secrets),
+                    decks=attention.decks(sum(1 for _ in r.me.in_zone(Zone.DECK)),
+                                          sum(1 for _ in r.opp.in_zone(Zone.DECK))))
 
     def picture(self, guesser=None):
         """Plain data for the overlay, or None when there is no match to show."""

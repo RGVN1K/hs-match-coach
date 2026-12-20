@@ -73,20 +73,62 @@ SHOW_CLEAR = 0.10      # below this it would be on screen half of the time and m
 STRONG_CLEAR = 0.20
 
 
-def board_clear(chances, top=4):
-    """(chance next turn, [(card, chance)]) or None when no card of theirs can be one."""
-    found = {c: p for c, p in chances.items() if p > 0 and is_clear(c)}
+def hits(name, attacks):
+    """Does this clear touch my board at all? "Destroy all minions with 5 or more Attack" doesn't
+    when all of mine have less."""
+    text = _text(name)
+    m = re.search(r"minions? with (\d+) or (more|less) Attack", text)
+    if not m:
+        return True
+    limit = int(m.group(1))
+    return any(a >= limit if m.group(2) == "more" else a <= limit for a in attacks)
+
+
+def board_clear(chances, attacks=None, top=4):
+    """(chance next turn, [(card, chance)]) or None when no card of theirs can be one.
+
+    `attacks`: the Attack of each of my minions. With none on my board there is nothing to clear:
+    in 1,192 opponent turns of my matches, they played one 3% of the time then. Tried and dropped:
+    making the chance grow with the size of my board. On newer matches it did worse than this."""
+    if attacks is not None and not attacks:
+        return None
+    found = {c: p for c, p in chances.items() if p > 0 and is_clear(c) and (attacks is None or hits(c, attacks))}
     if not found:
         return None
     return any_of(found, found), sorted(found.items(), key=lambda x: -x[1])[:top]
 
 
-def damage(board, health, chances, mana, shown=0.01):
-    """What they can hit me for. `board` = attack of their board next turn (public).
+def hero_power(name):
+    """Damage their Hero Power can do to my face, or 0 ("DIE, INSECT!": 8 to a random enemy)."""
+    m = re.match(r"^(?:\w+\. )*Deal (\d+) damage(?:\.| to (?:a random enemy|an enemy(?! minion)|the enemy hero|"
+                 r"a character|all enemies|enemies)\b)", _text(name), re.I)
+    return int(m.group(1)) if m else 0
+
+
+def damage(board, health, chances, mana, shown=0.01, power=0):
+    """What they can hit me for. `board` = attack of their board next turn (public), plus their Hero
+    Power when it can hit me (`power`, its damage; it is public too).
 
     Burn cards they may play are added, one at a time, if their mana allows it."""
+    board += power
     options = sorted(((c, burn(c), p) for c, p in chances.items()
                       if p >= shown and burn(c) and (cards.cost_of(c) or 0) <= mana),
                      key=lambda x: (-x[1], -x[2]))
     lethal = [] if board >= health else [(c, d, p) for c, d, p in options if board + d >= health]
-    return dict(board=board, health=health, burn=options[:4], lethal=lethal[:3])
+    return dict(board=board, health=health, burn=options[:4], lethal=lethal[:3], power=power)
+
+
+# Copy decks (Azalina) start with 40 cards against my 30 and try to outlast me. The deck counts
+# are public on the game screen, so we only show them when they start to matter.
+DECK_GAP = 10       # one side has this many more cards
+DECK_LOW = 10       # or one side is running out
+
+
+def decks(mine, theirs):
+    """Cards left in both decks, or None while it doesn't matter.
+
+    With one draw a turn, a player with N cards takes the first fatigue damage on draw N+1.
+    """
+    if abs(mine - theirs) < DECK_GAP and min(mine, theirs) > DECK_LOW:
+        return None
+    return dict(mine=mine, theirs=theirs, low=mine <= 5)
