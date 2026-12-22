@@ -180,7 +180,7 @@ const line = n => `<b>${esc(n.title)}</b><p>${esc(n.text)}${n.ask ? ` <em>${esc(
 
 function looks() {
   if (!notes.length) return;
-  $("looks").innerHTML = `<h2>Worth a second look</h2><p class="soft">Facts from the match, not verdicts: the program can't know the best play. Dots on the chart mark these turns.</p>
+  $("looks").innerHTML = `<h2>Worth a second look</h2><p class="soft">Facts from the match, not verdicts: the program can't know the best play. Dots on the chart mark these turns. A board counts attack plus health.</p>
    <ul>${notes.map((n, i) => `<li class="look ${n.kind}"><button data-go="${n.turn}">Turn ${n.turn}</button><div>${line(n)}</div>
    <div class="rate">${Object.entries(RATE).map(([k, w]) => `<button data-i="${i}" data-k="${k}" aria-pressed="${marks[i] === k}">${w}</button>`).join("")}</div></li>`).join("")}</ul>
    <div class="send"><button id="copy">Copy my answers</button><span class="soft" id="copied" role="status"></span></div>`;

@@ -54,7 +54,7 @@ def test_clearing_before_a_random_hit_is_good_order():
 def test_big_swings_and_the_page():
     m = match()
     note, = key_turns(m)
-    assert "against me" in note.title and "60 to 25" in note.text
+    assert note.title == "My health fell: 60 to 25"
     notes = review(m)
     assert to_data(m, notes=notes)["notes"][0]["turn"] == 1
     assert "Worth a second look" in render_html(m, notes=notes)
@@ -73,3 +73,11 @@ def test_a_real_match_knows_what_was_playable():
 def test_clears_with_a_growing_number_count():
     from hscoach.attention import is_clear
     assert is_clear("Decimation") and is_clear("Flamestrike") and not is_clear("Fireball")
+
+
+def test_a_swing_says_what_caused_it():
+    m = match([Event(1, True, "play", "Watfin")] + [Event(1, False, "play", c) for c in ("Aya, Lotus Kingpin", "Jade Coin", "Jade Coin")])
+    m.snapshots[1].my_health, m.snapshots[1].opp_board = 60, [("Aya, Lotus Kingpin", 6, 3), ("Jade Golem", 3, 3), ("Jade Golem", 4, 4)]
+    note, = key_turns(m)
+    assert note.title == "Their board grew: 0 to 23"
+    assert note.text == "They played Aya, Lotus Kingpin; Jade Coin x2. New on their board: Aya, Lotus Kingpin; Jade Golem x2."

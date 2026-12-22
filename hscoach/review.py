@@ -11,6 +11,7 @@ the player knows the reason, it ASKS instead of calling it a mistake.
   * the turns where health and board changed the most
 """
 import re
+from collections import Counter
 from dataclasses import dataclass
 
 from . import attention, cards
@@ -114,25 +115,50 @@ def good_order(m):
     return out
 
 
+def _stats(board):
+    return sum(min(a, 99) + min(h, 99) for _, a, h in board)
+
+
+def _names(items, most=5):
+    """['Jade Coin', 'Aya', 'Jade Coin'] -> "Jade Coin x2; Aya". Card names have commas themselves."""
+    count = Counter(items)
+    names = [n + (f" x{k}" if k > 1 else "") for n, k in count.items()]
+    return "; ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
+
+
+def _why(m, turn, good):
+    """What the side that gained did: the cards it played between the two moments."""
+    enemy_turn = turn if m.going_first else turn + 1
+    played = [e.card for e in m.events if e.mine == good and e.turn == (turn if good else enemy_turn)
+              and e.kind in ("play", "power", "use") and e.card not in ("The Coin", "?")]
+    return f"{'I' if good else 'They'} played {_names(played)}." if played else ""
+
+
 def key_turns(m):
     """The biggest changes from one of my turns to the next: health plus board, mine minus theirs."""
-    stats = lambda board: sum(min(a, 99) + min(h, 99) for _, a, h in board)
     snaps = list({s.turn: s for s in m.snapshots}.values())
     found = []
     for a, b in zip(snaps, snaps[1:]):
-        change = (b.my_health + stats(b.my_board) - b.opp_health - stats(b.opp_board)) \
-            - (a.my_health + stats(a.my_board) - a.opp_health - stats(a.opp_board))
+        parts = [("My health", a.my_health, b.my_health, 1), ("Their health", a.opp_health, b.opp_health, -1),
+                 ("My board", _stats(a.my_board), _stats(b.my_board), 1),
+                 ("Their board", _stats(a.opp_board), _stats(b.opp_board), -1)]
+        change = sum(sign * (y - x) for _, x, y, sign in parts)
         if abs(change) >= SWING:
-            found.append((abs(change), change, a, b))
+            found.append((abs(change), change > 0, a, b, parts))
     out = []
-    for _, change, a, b in sorted(found, key=lambda x: -x[0])[:KEY_TURNS]:
-        moved = [f"{who} {x} to {y}" for who, x, y in (
-            ("my health", a.my_health, b.my_health), ("their health", a.opp_health, b.opp_health),
-            ("my board", stats(a.my_board), stats(b.my_board)),
-            ("their board", stats(a.opp_board), stats(b.opp_board))) if x != y]
-        text = ", ".join(moved)
-        out.append(Note(a.turn, "key", f"Big swing {'for me' if change > 0 else 'against me'}",
-                        f"Until my next turn: {text}. Boards count attack plus health."))
+    for _, good, a, b, parts in sorted(found, key=lambda x: -x[0])[:KEY_TURNS]:
+        # The parts that pulled in the same direction, biggest first; the first one is the headline.
+        parts = sorted((p for p in parts if (p[3] * (p[2] - p[1]) > 0) == good and p[1] != p[2]),
+                       key=lambda p: -abs(p[2] - p[1]))
+        who, x, y, _ = parts[0]
+        text = _why(m, a.turn, good)
+        for name, before, now in (("my", a.my_board, b.my_board), ("their", a.opp_board, b.opp_board)):
+            new = list((Counter(n for n, _, _ in now) - Counter(n for n, _, _ in before)).elements())
+            if new and who == name.title() + " board" and y > x:
+                text += f" New on {name} board: {_names(new)}."
+        rest = ", ".join(f"{n.lower()} {p} to {q}" for n, p, q, _ in parts[1:])
+        out.append(Note(a.turn, "key", f"{who} {'grew' if y > x else 'fell'}: {x} to {y}",
+                        (text + (f" Also {rest}." if rest else "")).strip()))
     return out
 
 
