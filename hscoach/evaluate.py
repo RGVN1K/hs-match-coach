@@ -153,7 +153,7 @@ def clear_check(decks, start, end):
                 b[0] += 1
                 b[1] += any(is_clear(c) and x == t + 1 for c, x in d.first_seen.items())
                 b[2] += found[0]
-    lines = ["   board clear next turn, said vs came:"]
+    lines = ["   board clear next turn, from their cards alone, said vs came:"]
     for k, (n, came, said) in sorted(bins.items()):
         if n >= 10:
             lines.append(f"     said {said / n:4.0%} on average ({n:>4} times)   came {came / n:4.0%}")

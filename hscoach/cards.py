@@ -7,6 +7,7 @@ import json
 import os
 import re
 import tempfile
+from datetime import datetime
 from functools import lru_cache
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -14,7 +15,7 @@ from typing import NamedTuple
 
 from hearthstone.enums import CardClass
 
-CACHE_VERSION = 2        # raise when the fields of Card change
+CACHE_VERSION = 3        # raise when the fields of Card change
 
 
 class Card(NamedTuple):
@@ -29,6 +30,7 @@ class Card(NamedTuple):
     group: str = ""         # Dragon, Mech / Fire, Frost
     attack: int = 0
     health: int = 0         # durability for a weapon
+    card_set: str = ""      # CORE, TIME_TRAVEL, ...
 
 
 _GROUPS = {"PET": "Beast", "MECHANICAL": "Mech", "BLANK": "", "INVALID": "", "NONE": ""}
@@ -40,7 +42,7 @@ def _facts(c):
     group = ", ".join(filter(None, (_GROUPS.get(n, n.replace("_", " ").title()) for n in names)))
     return Card(c.card_id, c.name, c.cost or 0, int(c.card_class or 0), bool(c.collectible),
                 c.description or "", c.dbf_id, c.type.name.replace("_", " ").capitalize(), group,
-                c.atk or 0, c.health or c.durability or 0)
+                c.atk or 0, c.health or c.durability or 0, c.card_set.name if c.card_set else "")
 
 
 def _read_package():
@@ -108,6 +110,14 @@ def _by_name():
                                                         c.kind == "Hero" and not c.cost)):
         out.setdefault(card.name, card)
     return out
+
+
+def standard_sets(day=None):
+    """Names of the sets that are allowed in Standard on that day (default: today)."""
+    from hearthstone.utils import STANDARD_SETS, ZODIAC_ROTATION_DATES
+    day = day or datetime.now()
+    year = max(y for y, start in ZODIAC_ROTATION_DATES.items() if start <= day)
+    return {s.name for s in STANDARD_SETS[year]}
 
 
 def id_from_dbf(dbf_id):

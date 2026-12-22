@@ -46,7 +46,7 @@ def fake(matches, effect, seed=1):
         for t in range(1, 10):
             unused = rng.choice([0, 0, 0, 2, 5])
             out.append(dict(match_id=f"m{m}", date=f"2026-01-01 {m:05}", turn=t, said=.15, opp_unspent=unused,
-                            opp_minions=2, came=int(rng.random() < .1 + effect * (unused == 5))))
+                            opp_minions=2, my_minions=3, came=int(rng.random() < .1 + effect * (unused == 5))))
     return out
 
 

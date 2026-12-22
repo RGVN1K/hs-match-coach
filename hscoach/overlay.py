@@ -475,10 +475,12 @@ def draw_attention(p, a):
     """Facts to keep in mind. Never a move to make."""
     rows = []
     from .attention import SHOW_CLEAR, STRONG_CLEAR
+    from .overlay_text import secret_detail
     if a["clear"] and a["clear"][0] >= SHOW_CLEAR:
-        chance, which = a["clear"]
+        chance, which, lead = a["clear"]
+        ahead = f" I am {lead} minion{'s' if lead > 1 else ''} ahead, which makes it more likely." if lead > 0 else ""
         rows.append(("Board clear next turn", f"{chance:.0%}",
-                     "Most likely: " + ", ".join(f"{c} {p:.0%}" for c, p in which) + ".", chance >= STRONG_CLEAR))
+                     "Most likely first: " + ", ".join(c for c, _ in which) + "." + ahead, chance >= STRONG_CLEAR))
     d = a["damage"]
     if d["board"] or d["lethal"]:
         power = f", {d['power']} of it from their Hero Power" if d.get("power") else ""
@@ -490,11 +492,11 @@ def draw_attention(p, a):
         right = "lethal on board" if d["board"] >= d["health"] else \
             f"{d['board']} + burn" if d["lethal"] else f"{d['board']} / {d['health']}"
         rows.append(("Their damage", right, detail, warn))
-    hidden, secrets = a["secrets"]
-    if hidden:
-        rows.append((f"Secret{'s' if hidden > 1 else ''} face down: {hidden}", "",
-                     "Decks like theirs have played: " + ", ".join(secrets) + "." if secrets else
-                     "No secret of this class was seen in decks like theirs.", False))
+    for i, secret in enumerate(a["secrets"], 1):
+        n, left = len(a["secrets"]), secret["possible"]
+        title = f"{secret['cls']} secret" + (f" {i}" if n > 1 else "")
+        rows.append((title, "unknown" if not left else left[0] if len(left) == 1 else f"{len(left)} possible",
+                     secret_detail(secret), False, ", ".join(left) if 2 <= len(left) <= 3 else ""))
     k = a.get("decks")
     if k:
         rows.append(("Cards in deck", f"{k['mine']} / {k['theirs']}",
@@ -505,9 +507,11 @@ def draw_attention(p, a):
         return
     p.rule()
     p.text("Keep in mind", SOFT, p.small, 4)
-    for title, right, detail, warn in rows:
+    for title, right, detail, warn, *names in rows:
         top = p.y
         p.row(None, title, right, detail=detail, key="att:" + title)
+        if names and names[0]:                      # few enough to read without a click
+            p.text(names[0], SOFT, p.small, 2)
         if warn:                                    # a mark at the left edge, not a colour on the text
             p.canvas.create_rectangle(p.px(4), top + p.px(2), p.px(7), top + p.px(19), fill=WARN, width=0)
 

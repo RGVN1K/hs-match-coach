@@ -31,14 +31,13 @@ def clip(x, lo, hi):
 
 
 def logit(p):
-    p = clip(p, 1e-3, 1 - 1e-3)
     return math.log(p / (1 - p))
 
 
-# Every idea = the extra numbers the second model may use.
+# Every idea = the extra numbers the second model may use. The first round is in the README.
 IDEAS = {
-    "who is ahead on the board (minions)": lambda r: [clip(r["my_minions"] - r["opp_minions"], -4, 4) / 2],
-    "who is ahead on the board (stats)": lambda r: [clip(r["my_stats"] - r["opp_stats"], -30, 30) / 10],
+    "how many minions I have": lambda r: [min(r["my_minions"], 7) / 2],
+    "who is ahead in attack + health": lambda r: [clip(r["my_stats"] - r["opp_stats"], -30, 30) / 10],
     "cards they held 3+ turns": lambda r: [min(r["opp_held3"], 5) / 2],
     "mana they left unused": lambda r: [min(r["opp_unspent"] or 0, 5) / 2],
     "unused mana, apart for 4+ minions": lambda r: [
@@ -48,7 +47,12 @@ IDEAS = {
 
 
 def base(r):
-    return [1.0, logit(r["said"]), min(r["turn"], 12) / 5]
+    """What the warning on screen uses."""
+    return attention.clear_features(r["said"], r["turn"], r["my_minions"], r["opp_minions"])
+
+
+def without_lead(r):
+    return base(r)[:3]
 
 
 def solve(a, b):
@@ -180,7 +184,7 @@ def run(data_dir):
     for k in range(1, len(parts)):
         past = [r for part in parts[:k] for r in part]
         average.update((id(r), sum(x["came"] for x in past) / len(past)) for r in parts[k])
-    plain = walk_forward(rows, base)
+    plain, no_lead = walk_forward(rows, base), walk_forward(rows, without_lead)
     show = lambda name, d, word: f"     {name:<36} {d[0]:+.4f}   ({d[1]:+.4f} to {d[2]:+.4f})   {word}"
     out = [f"== Will they clear my board this turn? {matches} matches, {len(rows)} enemy turns, "
            f"{sum(r['came'] for r in rows)} clears", f"   checked on the {len(later)} turns after the first block",
@@ -198,10 +202,13 @@ def run(data_dir):
         if len({r["match_id"] for r in part}) < 2:
             continue
         d = difference(part, lambda r: r["said"], lambda r: average[id(r)])
-        out.append(show(f"as it is now, {name}", d, "PROVEN" if d[2] < 0 else "NOT PROVEN"))
+        out.append(show(f"their cards only, {name}", d, "PROVEN" if d[2] < 0 else "NOT PROVEN"))
         d = difference(part, lambda r: plain[id(r)], lambda r: average[id(r)])
-        out.append(show(f"refitted + turn, {name}", d, "PROVEN" if d[2] < 0 else "NOT PROVEN"))
-    out += ["", "   each idea, added to the refitted warning (below 0 = better):"]
+        out.append(show(f"the warning, {name}", d, "PROVEN" if d[2] < 0 else "NOT PROVEN"))
+    d = difference(later, lambda r: plain[id(r)], lambda r: no_lead[id(r)])
+    out += ["", "   does \"who has more minions\" still earn its place in the warning?",
+            show("with it, against without it", d, "KEEP" if d[2] < 0 else "NOT PROVEN"),
+            "", "   each new idea, added to the warning (below 0 = better):"]
     for name, more in IDEAS.items():
         new = walk_forward(rows, lambda r: base(r) + more(r))
         d = difference(later, lambda r: new[id(r)], lambda r: plain[id(r)])

@@ -5,6 +5,7 @@ python coach.py dataset <HDT Replays folder> [--out data]
 python coach.py evaluate [--data data]
 python coach.py lethal  <HDT Replays folder> [--out data]
 python coach.py turns   <HDT Replays folder> [--out data]
+python coach.py secrets <HDT Replays folder> [--out data]
 python coach.py live    [Hearthstone Logs folder]        panels above the running game
 """
 import argparse
@@ -91,6 +92,10 @@ def main():
     t.add_argument("path", nargs="?", help="leave out to only repeat the questions on the last table")
     t.add_argument("--out", default="data")
     t.add_argument("--workers", type=int)
+    x = sub.add_parser("secrets", help="check the secret elimination on all saved replays")
+    x.add_argument("path")
+    x.add_argument("--out", default="data")
+    x.add_argument("--workers", type=int)
     args = ap.parse_args()
 
     if args.cmd == "live":
@@ -108,6 +113,17 @@ def main():
 
     if args.cmd == "lethal":
         print(scan.run(args.path, args.out, args.workers))
+        return
+
+    if args.cmd == "secrets":
+        from hscoach import secret_check
+        try:
+            text = secret_check.run(args.path, args.out, args.workers)
+        except FileNotFoundError as e:
+            sys.exit(str(e))
+        if Path(args.out).is_dir():
+            (Path(args.out) / "secrets_report.txt").write_text(text, encoding="utf-8")
+        print(text)
         return
 
     if args.cmd == "turns":

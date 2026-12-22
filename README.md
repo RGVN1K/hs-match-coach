@@ -52,6 +52,9 @@ python coach.py lethal "%APPDATA%/HearthstoneDeckTracker/Replays"
 # one row per enemy turn of all matches, and which ideas about board clears hold up
 python coach.py turns "%APPDATA%/HearthstoneDeckTracker/Replays"
 
+# is the true secret ever crossed out? Checked on all matches
+python coach.py secrets "%APPDATA%/HearthstoneDeckTracker/Replays"
+
 # panels above the running game (the folder is remembered after the first time)
 python coach.py live "D:/Games/Battlenet/Hearthstone/Logs"
 
@@ -134,6 +137,21 @@ with the same model without it, always predicting later matches from earlier one
 before the results: it is added only when the whole 95% interval is on the better side. Otherwise it
 is closed.
 
+First round, 799 matches and 4,875 enemy turns with minions on my board (Brier score, below 0 = better):
+
+| Idea | Change | 95% interval | |
+|---|---|---|---|
+| The side with more minions doesn't clear | -0.0028 | -0.0040 to -0.0015 | added |
+| The same with attack + health | -0.0028 | -0.0041 to -0.0016 | says the same thing, not needed twice |
+| Cards held for 3+ turns | -0.0002 | -0.0009 to +0.0006 | closed |
+| Unused mana | -0.0001 | -0.0004 to +0.0002 | closed |
+| Timing by mana instead of turn (extra mana) | +0.3 points in top 10 | -1.3 to +1.9 | closed |
+
+Opponents cleared in 22% of their turns when I was three or more minions ahead, and in 6% when I was
+not ahead. Most of that is about big boards: "how many minions I have" does almost as well, and with one to three minions being ahead made no
+difference. An earlier try on 137 matches had rejected board size; that was too few to tell.
+Held cards look convincing in a plain table (3% to 17%), but the game simply gets later.
+
 ### How the test stays honest
 
 - Only matches older than the one being predicted are used.
@@ -210,12 +228,16 @@ The panels are ordinary windows that float above the game. The program reads the
   matches, 95 of 99 cards really drawn fit the rule.
 - **Keep in mind** lists facts about the opponent, never a move: the chance of a board clear next
   turn (only when I have minions it can reach), what their board and Hero Power can hit me for (plus
-  burn they may have, if their mana allows), and the secrets decks like theirs play. A board clear is told apart from slower effects by its text. The
-  chance is honest but weak: on newer matches it beats "always say the average" only a little
-(Brier 0.102 against 0.109). Opponents play clears far more often into a full board (2% of their
-turns with my board empty, 24% with four or more minions), but adding my board size to the model
-made it worse on newer matches, so only the empty board is used. The chance is checked like the guesses: in Standard Aug-Dec 2026, when it said 14% a clear came 14% of
-  the time, when it said 24% it came 28%. `evaluate` prints this check too. It shows from 10%.
+  burn they may have, if their mana allows), and what a face-down secret can still be. A board clear is told apart from slower effects by its text. The
+  chance comes from the cards they may have, how late it is, and who has more minions; see "Ideas
+  about turns". It shows from 10%.
+- **Secrets** are crossed out one by one. The game shows the class of a face-down secret, and every
+  secret must go off when its condition is met: I attack their hero and they gain no Armor, so it is
+  not Ice Barrier. Click for what is left and why the others are out. When it isn't clear that a secret had
+  to go off (full board, another secret went off first), it stays on the list. `coach.py secrets`
+  checks this on real matches, read from both sides. In 1,013 matches 468 secrets were shown in the
+  end, and all 352 that went off and have a rule did so when the rule said so. One true
+  secret had been crossed out: Evasion, on a hero that was killed in one hit. A dead hero no longer counts.
 - **Closest deck list** names the saved list that fits the cards shown so far, once three cards are known
   and at least 70% fit. A click shows which of its cards have not appeared yet.
 - **Azalina** fills half of the opponent's deck with copies of random cards from mine, and the game

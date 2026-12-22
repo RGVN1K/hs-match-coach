@@ -51,3 +51,11 @@ def test_deck_counts_only_when_they_matter():
     assert decks(22, 49) == dict(mine=22, theirs=49, low=False)   # Azalina: 40 cards against 30
     assert decks(8, 9) == dict(mine=8, theirs=9, low=False)       # both running out
     assert decks(4, 30)["low"]                          # I am nearly out
+
+
+def test_clear_chance_follows_who_is_ahead():
+    from hscoach.attention import clear_chance
+    behind, even, ahead = (clear_chance(.15, 7, 3, 3 - d) for d in (-3, 0, 3))
+    assert behind < even < ahead
+    assert clear_chance(.3, 7, 3, 3) > clear_chance(.05, 7, 3, 3)       # their cards still count
+    assert 0 < clear_chance(0, 1, 0, 7) < clear_chance(1, 30, 7, 0) < 1

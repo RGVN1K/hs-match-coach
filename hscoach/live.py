@@ -14,7 +14,7 @@ from hslog import LogParser
 from hslog.export import FriendlyPlayerExporter
 from hslog.packets import Block, ChangeEntity, FullEntity, ShowEntity
 
-from . import attention, cards, counters, draws, effects, modes
+from . import attention, cards, counters, draws, effects, modes, secrets
 from .match import _Recorder
 from .sources import _NEW_GAME, _line_time, read_decks_log
 
@@ -78,6 +78,7 @@ class LiveRecorder(_Recorder):
         self.facts = {True: Counter(), False: Counter()}        # mine / theirs, see counters.Side
         self.facts_before = {}
         self.spent = {}          # player -> mana spent before the current action
+        self.secrets = secrets.Watch(self)
 
     def handle_reset_game(self, packet):
         self.undone = True
@@ -131,16 +132,30 @@ class LiveRecorder(_Recorder):
         return (self.me if mine else self.opp).tags.get(GameTag.NUM_RESOURCES_SPENT_THIS_GAME, 0)
 
     def handle_options(self, packet):
-        pass                     # live play advice is deliberately left out
+        self.secrets.settle()    # I may act again, so everything is over. No play advice here.
 
     def handle_block(self, packet):
         if self._depth == 0:
             self.spent = {mine: self._mana_spent(mine) for mine in (True, False)}
             self.died_before = len(self.died)
             self.facts_before = {mine: Counter(f) for mine, f in self.facts.items()}
+        action = self.secrets.before(packet)
         super().handle_block(packet)
+        if action:
+            self.secrets.after(packet, action)
         if self._depth == 0:
             self._settle()
+
+    def handle_tag_change(self, packet):
+        hero = self.opp.hero if packet.tag in (GameTag.DAMAGE, GameTag.ARMOR) else None
+        hit = hero is not None and self._entity(packet.entity) is hero
+        health = self._health(hero) if hit else 0
+        result = super().handle_tag_change(packet)
+        if hit and self._health(hero) < health:
+            self.secrets.hero_hurt(self._health(hero))
+        if packet.tag == GameTag.STEP:
+            self.secrets.step(packet.value)
+        return result
 
     def _watch_draw(self, packet, handler):
         entity = self._entity(packet.entity)
@@ -177,6 +192,7 @@ class LiveRecorder(_Recorder):
         self._note_move(entity, zone)
         if zone == Zone.PLAY and entity.zone == Zone.GRAVEYARD and entity.type == CardType.MINION:
             self.died.append((self._is_mine(entity), cards.card_name(entity.card_id)))
+            self.secrets.minion_died(entity)
         now_enemy = entity.zone == Zone.HAND and not self._is_mine(entity)
         if entity.zone == Zone.DECK:
             self.public.pop(entity.id, None)          # shuffled away: nobody knows which it is
@@ -342,8 +358,8 @@ class LiveMatch:
     def game_type(self):
         return modes.clean((self.parser.game_meta if self.parser else {}).get("GameType", 0))
 
-    def attention(self, guesser, seen):
-        """See attention.py. Only public facts go in: the boards, health, mana, secrets face down."""
+    def attention(self, guesser):
+        """See attention.py. Only public facts go in: the boards, health, mana, what secrets can't be."""
         r = self.recorder
         chances = guesser.chances
         board, power = 0, 0
@@ -361,16 +377,15 @@ class LiveMatch:
                 board += t.get(GameTag.ATK, 0)
         hero = r.me.hero.tags
         health = hero.get(GameTag.HEALTH, 30) - hero.get(GameTag.DAMAGE, 0) + hero.get(GameTag.ARMOR, 0)
-        hidden = sum(1 for e in r.opp.in_zone(Zone.SECRET) if e.tags.get(GameTag.SECRET) and not e.card_id)
-        secrets = []
-        if hidden:
-            shown = {cards.card_name(e.card_id) for e in r.opp.in_zone(Zone.SECRET) if e.card_id}
-            known = set(chances) | seen
-            secrets = sorted(c for c in known if attention.is_secret(c) and c not in shown)
         mine = [e.tags.get(GameTag.ATK, 0) for e in r.me.in_zone(Zone.PLAY) if e.type == CardType.MINION]
-        return dict(clear=attention.board_clear(chances, mine),
+        clear = attention.board_clear(chances, mine)
+        if clear:
+            theirs = sum(1 for e in r.opp.in_zone(Zone.PLAY) if e.type == CardType.MINION)
+            clear = (attention.clear_chance(clear[0], r.enemy_turns_done() + 1, len(mine), theirs),
+                     clear[1], len(mine) - theirs)
+        return dict(clear=clear,
                     damage=attention.damage(board, health, chances, mana, power=power),
-                    secrets=(hidden, secrets),
+                    secrets=r.secrets.report(self.format, chances),
                     decks=attention.decks(sum(1 for _ in r.me.in_zone(Zone.DECK)),
                                           sum(1 for _ in r.opp.in_zone(Zone.DECK))))
 
@@ -415,7 +430,7 @@ class LiveMatch:
                                        self.format, r.enemy_turns_done())
                 best = {**dict(out["guesses"]), **extra}
                 out["guesses"] = sorted(best.items(), key=lambda x: (-x[1], x[0]))[:6]
-            out["attention"] = self.attention(guesser, seen)
+            out["attention"] = self.attention(guesser)
             out["closest"] = guesser.closest_list(self.format, out["enemy_class"], seen & set(guesser.costs))
         return out
 

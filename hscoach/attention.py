@@ -4,11 +4,12 @@
   the guesses, so it can be checked the same way (see `check` below).
 * Damage: what their board can hit me for next turn, which is public, plus the burn cards they may
   play with their mana. "Could be lethal" only names a possibility.
-* Secrets: the secrets of their class that decks like theirs have played.
+* Secrets: what a face-down secret can still be, see secrets.py.
 
 Which card belongs to which group comes from its text; the patterns were chosen by reading the
 matching cards, and someone who plays the game checks them.
 """
+import math
 import re
 from functools import lru_cache
 
@@ -89,12 +90,28 @@ def hits(name, attacks):
     return any(a >= limit if m.group(2) == "more" else a <= limit for a in attacks)
 
 
+# Fitted on 4,875 enemy turns (799 matches) by study.py, which also shows that it works on matches
+# it was not fitted on. "Who is ahead" is an idea from play: the side with more minions doesn't clear.
+CLEAR_WEIGHTS = (-2.765, .285, .808, .518)
+
+
+def clear_features(said, turn, mine, theirs):
+    """What the clear warning looks at: the chance from their cards alone, how late it is, and by how
+    many minions I am ahead. study.py uses the same function, so the test is about the real thing."""
+    said = min(max(said, 1e-3), 1 - 1e-3)
+    lead = min(max(mine - theirs, -4), 4)
+    return [1.0, math.log(said / (1 - said)), min(turn, 12) / 5, lead / 2]
+
+
+def clear_chance(said, turn, mine, theirs):
+    return 1 / (1 + math.exp(-sum(w * x for w, x in zip(CLEAR_WEIGHTS, clear_features(said, turn, mine, theirs)))))
+
+
 def board_clear(chances, attacks=None, top=4):
-    """(chance next turn, [(card, chance)]) or None when no card of theirs can be one.
+    """(chance from their cards alone, [(card, chance)]) or None when no card of theirs can be one.
 
     `attacks`: the Attack of each of my minions. With none on my board there is nothing to clear:
-    in 1,192 opponent turns of my matches, they played one 3% of the time then. Tried and dropped:
-    making the chance grow with the size of my board. On newer matches it did worse than this."""
+    in 1,192 opponent turns of my matches, they played one 3% of the time then. `clear_chance` turns this into the number on screen."""
     if attacks is not None and not attacks:
         return None
     found = {c: p for c, p in chances.items() if p > 0 and is_clear(c) and (attacks is None or hits(c, attacks))}
