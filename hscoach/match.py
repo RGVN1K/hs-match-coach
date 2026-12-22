@@ -75,6 +75,23 @@ class Snapshot:
 
 
 @dataclass
+class EnemyTurn:
+    """What both players could see when one of the ENEMY's turns began, after their draw."""
+    turn: int
+    my_board: list            # [(name, attack, health)], minions only
+    opp_board: list
+    my_health: int
+    opp_health: int
+    my_hand: int
+    opp_hand: list            # [HandCard]
+    my_deck: int
+    opp_deck: int
+    opp_mana: int
+    my_unspent: int           # mana I left on the table in the turn before
+    opp_unspent: int          # and what they left in THEIR turn before; None on their first
+
+
+@dataclass
 class Match:
     source: str
     date: str
@@ -96,6 +113,7 @@ class Match:
     final_health: tuple = (0, 0)                         # (mine, enemy) when the match ended
     # (what I did, damage we predicted, damage the enemy hero really took)
     damage_checks: list = field(default_factory=list)
+    enemy_turns: list = field(default_factory=list)      # [EnemyTurn]
 
 
 class _Recorder(EntityTreeExporter):
@@ -112,6 +130,8 @@ class _Recorder(EntityTreeExporter):
         self.decisions, self.damage_checks = [], []
         self.won_on_my_turn = False
         self.saved_turns = set()
+        self.enemy_turns = {}   # turn -> EnemyTurn; after a rewind the later one is real
+        self._my_unspent, self._opp_unspent = None, None
 
     # ---- small helpers -------------------------------------------------
     @property
@@ -258,9 +278,17 @@ class _Recorder(EntityTreeExporter):
                 and self._entity(packet.entity) is self.me):
             self.won_on_my_turn = bool(self.me.tags.get(GameTag.CURRENT_PLAYER))
         # MAIN_ACTION = the draw is over and the player may act.
-        if (packet.tag == GameTag.STEP and packet.value == Step.MAIN_ACTION
-                and self.me.tags.get(GameTag.CURRENT_PLAYER)):
-            self.snapshots.append(self._snapshot())
+        if packet.tag == GameTag.STEP and packet.value == Step.MAIN_ACTION:
+            if self.me.tags.get(GameTag.CURRENT_PLAYER):
+                self.snapshots.append(self._snapshot())
+            elif self.me.hero and self.opp.hero:
+                self.enemy_turns[self.turn] = self._enemy_turn()
+        # MAIN_END = the player pressed the button; what is left of the mana stays unused.
+        if (packet.tag == GameTag.STEP and packet.value == Step.MAIN_END
+                and self.opp.tags.get(GameTag.CURRENT_PLAYER)):
+            self._opp_unspent = self._mana_left(self.opp)
+        elif packet.tag == GameTag.STEP and packet.value == Step.MAIN_END:
+            self._my_unspent = self._mana_left(self.me)
         return result
 
     def handle_full_entity(self, packet):
@@ -326,6 +354,27 @@ class _Recorder(EntityTreeExporter):
         hand = sorted(self.opp.in_zone(Zone.HAND),
                       key=lambda e: e.tags.get(GameTag.ZONE_POSITION, 0))
         return [HandCard(self.arrived.get(e.id, 0), self._origin(e)) for e in hand]
+
+    @staticmethod
+    def _mana(player):
+        t = player.tags
+        return (t.get(GameTag.RESOURCES, 0) + t.get(GameTag.TEMP_RESOURCES, 0)
+                - t.get(GameTag.OVERLOAD_LOCKED, 0))
+
+    def _mana_left(self, player):
+        return max(self._mana(player) - player.tags.get(GameTag.RESOURCES_USED, 0), 0)
+
+    def _enemy_turn(self):
+        me, opp = self.me, self.opp
+        minions = lambda p: [(cards.card_name(e.card_id), e.tags.get(GameTag.ATK, 0), self._health(e))
+                             for e in p.in_zone(Zone.PLAY) if e.type == CardType.MINION]
+        return EnemyTurn(
+            turn=self.turn, my_board=minions(me), opp_board=minions(opp),
+            my_health=self._health(me.hero), opp_health=self._health(opp.hero),
+            my_hand=sum(1 for _ in me.in_zone(Zone.HAND)), opp_hand=self._opponent_hand(),
+            my_deck=sum(1 for _ in me.in_zone(Zone.DECK)),
+            opp_deck=sum(1 for _ in opp.in_zone(Zone.DECK)),
+            opp_mana=self._mana(opp), my_unspent=self._my_unspent, opp_unspent=self._opp_unspent)
 
     def _snapshot(self):
         me, opp = self.me, self.opp
@@ -393,6 +442,7 @@ def parse(raw):
         mulligan=rec.mulligan(), decisions=rec.decisions,
         won_on_my_turn=rec.won_on_my_turn, saved_turns=rec.saved_turns,
         damage_checks=rec.damage_checks,
+        enemy_turns=[t for _, t in sorted(rec.enemy_turns.items())],
         final_health=(max(rec._health(me.hero), 0), max(rec._health(opp.hero), 0)),
     )
 

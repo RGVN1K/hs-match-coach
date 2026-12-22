@@ -4,13 +4,14 @@ python coach.py report  <replay file | session folder> [--game N] [--save FILE |
 python coach.py dataset <HDT Replays folder> [--out data]
 python coach.py evaluate [--data data]
 python coach.py lethal  <HDT Replays folder> [--out data]
+python coach.py turns   <HDT Replays folder> [--out data]
 python coach.py live    [Hearthstone Logs folder]        panels above the running game
 """
 import argparse
 import sys
 from pathlib import Path
 
-from hscoach import dataset, decklists, evaluate, predict, scan, sources
+from hscoach import dataset, decklists, evaluate, predict, scan, sources, study, turns
 from hscoach.match import MatchError, parse
 from hscoach.report import guess_by_turn, render
 from hscoach.visual import render_html
@@ -86,6 +87,10 @@ def main():
     d.add_argument("path")
     d.add_argument("--out", default="data")
     d.add_argument("--workers", type=int)
+    t = sub.add_parser("turns", help="one row per enemy turn of all replays, and what they teach")
+    t.add_argument("path", nargs="?", help="leave out to only repeat the questions on the last table")
+    t.add_argument("--out", default="data")
+    t.add_argument("--workers", type=int)
     args = ap.parse_args()
 
     if args.cmd == "live":
@@ -103,6 +108,25 @@ def main():
 
     if args.cmd == "lethal":
         print(scan.run(args.path, args.out, args.workers))
+        return
+
+    if args.cmd == "turns":
+        if not (Path(args.out) / "matches.csv").exists():
+            sys.exit(f"No data in {args.out}/ yet. Run `python coach.py dataset ...` first.")
+        if args.path:
+            try:
+                total, used, n, errors = turns.build(args.path, args.out, args.workers)
+            except FileNotFoundError as e:
+                sys.exit(str(e))
+            print(f"{n} enemy turns from {used} of {total} matches written to {args.out}/turns.csv")
+            for reason, k in sorted(errors.items(), key=lambda x: -x[1]):
+                print(f"  skipped {k}: {reason}")
+        elif not (Path(args.out) / "turns.csv").exists():
+            sys.exit("No turns.csv yet. Give the replays folder once.")
+        print("Asking the questions (a minute or two)...\n", flush=True)
+        text = study.run(args.out)
+        (Path(args.out) / "turns_report.txt").write_text(text, encoding="utf-8")
+        print(text)
         return
 
     if args.cmd == "evaluate":

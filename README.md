@@ -49,6 +49,9 @@ python coach.py evaluate
 # turns where I had lethal and missed it, over all saved matches
 python coach.py lethal "%APPDATA%/HearthstoneDeckTracker/Replays"
 
+# one row per enemy turn of all matches, and which ideas about board clears hold up
+python coach.py turns "%APPDATA%/HearthstoneDeckTracker/Replays"
+
 # panels above the running game (the folder is remembered after the first time)
 python coach.py live "D:/Games/Battlenet/Hearthstone/Logs"
 
@@ -121,6 +124,15 @@ the lists and 68.8% with them (+21 points, interval +7 to +38). A list counts on
 
 The lists are not in this repository: they belong to the sites they come from. Mine are copied by hand
 from HSReplay.net, for personal use and with their written permission. Thanks!
+
+### Ideas about turns
+
+A match gives one result but about nine enemy turns, so `turns.py` writes one row per enemy turn and
+`study.py` asks the questions: does the board clear warning beat always saying the average, and do
+ideas from play (who is ahead, cards held for long, unused mana) improve it? Each idea is compared
+with the same model without it, always predicting later matches from earlier ones. The rule was fixed
+before the results: it is added only when the whole 95% interval is on the better side. Otherwise it
+is closed.
 
 ### How the test stays honest
 

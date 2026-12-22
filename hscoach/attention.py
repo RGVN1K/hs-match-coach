@@ -56,6 +56,11 @@ def is_secret(name):
     return _text(name).startswith("Secret:")
 
 
+def is_minion(name):
+    card = cards._by_name().get(name)
+    return bool(card and card.kind == "Minion")
+
+
 def _text(name):
     found = cards.describe(name)
     return found[1] if found else ""
