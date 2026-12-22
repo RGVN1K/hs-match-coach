@@ -15,11 +15,12 @@ from functools import lru_cache
 
 from . import cards
 
+# "?" is a number the game fills in, as in Decimation.
 _CLEAR = re.compile(
-    r"deal \d+(?:-\d+)? damage to all (?:other |enemy |)(?:minions|enemies|characters)"
+    r"deal (?:\d+(?:-\d+)?|\?) damage to all (?:other |enemy |)(?:minions|enemies|characters)"
     r"|damage (?:randomly )?split among all enemy minions"
     r"|destroy all (?:other |enemy |)minions(?! except)"
-    r"|deal \d+ damage to all enemy minions", re.I)
+    r"|deal (?:\d+|\?) damage to all enemy minions", re.I)
 # Repeated small effects and ones that wait for something are not a sudden clear.
 _NOT_NOW = re.compile(r"^(?:At the (?:end|start) of|After you|Whenever|Frenzy|Honorable Kill)", re.I)
 _BURN = re.compile(r"\bdeal (\d+) damage(?:\.| to (?:a character|an enemy(?! minion)|the enemy hero|all enemies|all characters|enemies)\b)",

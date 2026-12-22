@@ -21,7 +21,7 @@ minions. Reports are single HTML files that open in any browser.*
 | 2. Predict the opponent's next cards, and say when the deck is unknown | done, measured below |
 | 3. Find turns where I could have won but did not (missed lethal) | done |
 | 4. Live panels above the game: my deck, what is known about the enemy hand, next-turn guesses, cards played by both sides, running totals, every finished match saved | done |
-| 5. Suggest better lines in turns without lethal, after the match | planned |
+| 5. After the match, a review page with the turns worth a second look | done, see "Match review" |
 
 ## Usage
 
@@ -36,6 +36,9 @@ python coach.py report "path/to/match.hdtreplay"
 
 # the same as a visual page, like the picture above
 python coach.py report "path/to/match.hdtreplay" --html reports/match.html
+
+# the review of the last match the live panels saved, in the browser (--game 2: the one before)
+python coach.py review
 
 # every saved match -> matches.csv, opponent_cards.csv and mulligans.csv in data/
 python coach.py dataset "%APPDATA%/HearthstoneDeckTracker/Replays"
@@ -195,6 +198,21 @@ attack or a spell on a minion instead of the hero.
 Known gaps: it can't see lethals that need buffs on minions, card draw, locations or spell combos,
 so the real number is higher. Special minion effects can still surprise it.
 
+## Match review
+
+When a match ends, the live view writes a page to `data/reviews/` and the panel offers to open it. It
+lists the turns worth a second look:
+
+- **Mana left over** while a card could be played. The game's own list of legal plays says what was possible.
+  Cards that are often held on purpose are left out: a Rush minion with nothing to attack, a board clear.
+- **More minions on a big board** although a clear was likely, whether or not it came.
+- **Good order**: enemy minions removed before an effect that hits a random enemy.
+- **Big swings** in health and board.
+
+It asks instead of judging, for a reason. A win chance model on 970 matches (health, board, hand, turn)
+was right 56% of the time on later matches, barely better than a coin, so it can't tell whether a play was a
+mistake. Each note can be marked useful or not; the marks decide which kinds of notes stay.
+
 ## Live panels
 
 ![Two small panels: how long each enemy card has been held, next-turn guesses with one card opened to read, what both sides played, and the cards left in my deck](docs/live.png)
@@ -236,8 +254,8 @@ The panels are ordinary windows that float above the game. The program reads the
   not Ice Barrier. Click for what is left and why the others are out. When it isn't clear that a secret had
   to go off (full board, another secret went off first), it stays on the list. `coach.py secrets`
   checks this on real matches, read from both sides. In 1,013 matches 468 secrets were shown in the
-  end, and all 352 that went off and have a rule did so when the rule said so. One true
-  secret had been crossed out: Evasion, on a hero that was killed in one hit. A dead hero no longer counts.
+  end: the true one was never crossed out, and all 363 that went off and have a rule did so when the rule
+  said so. The first run had found one mistake: Evasion, crossed out by the blow that killed the hero.
 - **Closest deck list** names the saved list that fits the cards shown so far, once three cards are known
   and at least 70% fit. A click shows which of its cards have not appeared yet.
 - **Azalina** fills half of the opponent's deck with copies of random cards from mine, and the game

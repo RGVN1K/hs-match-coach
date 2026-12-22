@@ -76,12 +76,27 @@ ol li.quiet{color:var(--soft)}
 .num{text-align:right;font-variant-numeric:tabular-nums}
 details{margin-top:14px;border-top:1px solid var(--rule);padding-top:12px}
 summary{cursor:pointer;font-weight:600}
+.looks{margin-top:36px}
+.looks ul{list-style:none;margin:12px 0 0;padding:0}
+.look{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:4px 18px;align-items:start;padding:12px 0;border-top:1px solid var(--rule)}
+.look button{padding:4px 10px}
+.look b{font-weight:600}
+.look.order b{color:var(--good)}
+.look p{max-width:78ch}
+.look em,.here em{font-style:normal;font-weight:600}
+.rate{display:flex;gap:6px}
+.rate button{font-weight:400;font-size:15px}
+.rate button[aria-pressed=true]{background:var(--ink);color:var(--ground);border-color:var(--ink)}
+.send{margin-top:14px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.here{margin-top:20px;border-left:3px solid var(--rule);padding-left:14px}
+.here.order{border-color:var(--good)}
 .after{margin-top:40px}
 table{border-collapse:collapse;margin-top:10px;font-variant-numeric:tabular-nums}
 td,th{text-align:left;padding:4px 22px 4px 0;border-bottom:1px solid var(--rule);font-weight:400}
 th{font-weight:600}
 .scroll{overflow-x:auto}
 @media (max-width:760px){main{padding:28px 16px 48px}.two,.hands{grid-template-columns:1fr}.who{width:100%}.minion{width:calc(50% - 5px)}
+ .look{grid-template-columns:84px minmax(0,1fr)}.rate{grid-column:2}
  .g{grid-template-columns:minmax(0,1fr) 56px 36px 62px}.turnhead nav{margin-left:0;width:100%}.hit{font-size:16px;padding-left:5px}}
 </style>
 </head>
@@ -94,6 +109,7 @@ th{font-weight:600}
    <span class="soft">Health and armor at the start of my turns. Pick a turn to open it.</span></div>
   <div id="plot"></div><div class="tip" id="tip"></div>
  </section>
+ <section class="looks" id="looks"></section>
  <section id="turn" aria-live="polite"></section>
  <section class="after" id="after"></section>
 </main>
@@ -104,7 +120,8 @@ const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const won = D.result === "WON", misses = D.rounds.filter(r => r.missed);
 const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
-let current = misses.length ? misses[0].turn : D.turns;
+const notes = D.notes || [], asked = notes.find(n => n.ask) || notes[0];
+let current = misses.length ? misses[0].turn : asked ? asked.turn : D.turns;
 
 function head() {
   const m = misses[0] && misses[0].missed;
@@ -142,6 +159,7 @@ function plot() {
   s += `<text class="strong" x="${x(pts.length - 1) + 12}" y="${a + 5}">Me ${e.me}</text><text class="strong" x="${x(pts.length - 1) + 12}" y="${b + 5}">Enemy ${e.opp}</text>`;
   pts.forEach((p, i) => { if (p.missed) s += `<g pointer-events="none"><path d="M${x(i) - 8} ${T - 24}h16l-8 13z" fill="var(--bad)"/>
     ${step > 70 || misses.length === 1 ? `<text x="${x(i) - 14}" y="${T - 12}" text-anchor="end" style="fill:var(--bad);font-weight:600">Missed lethal</text>` : ""}</g>`; });
+  pts.forEach((p, i) => { if (!p.missed && notes.some(n => n.turn === p.t)) s += `<circle cx="${x(i)}" cy="${T - 16}" r="4" fill="var(--ink)" pointer-events="none"/>`; });
   $("plot").innerHTML = s + "</svg>";
   document.querySelectorAll(".col").forEach(g => {
     const p = pts[+g.dataset.i], show = () => { const t = $("tip"), k = $("plot").clientWidth / W;
@@ -152,6 +170,31 @@ function plot() {
     g.onclick = () => go(+g.dataset.t);
     g.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(+g.dataset.t); } };
   });
+}
+
+// My verdict on each note. It stays in this browser; "Copy" gives it as text.
+const KEY = "review " + D.date, RATE = {yes: "Useful", no: "Not useful"};
+let marks = {};
+try { marks = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+const line = n => `<b>${esc(n.title)}</b><p>${esc(n.text)}${n.ask ? ` <em>${esc(n.ask)}</em>` : ""}</p>`;
+
+function looks() {
+  if (!notes.length) return;
+  $("looks").innerHTML = `<h2>Worth a second look</h2><p class="soft">Facts from the match, not verdicts: the program can't know the best play. Dots on the chart mark these turns.</p>
+   <ul>${notes.map((n, i) => `<li class="look ${n.kind}"><button data-go="${n.turn}">Turn ${n.turn}</button><div>${line(n)}</div>
+   <div class="rate">${Object.entries(RATE).map(([k, w]) => `<button data-i="${i}" data-k="${k}" aria-pressed="${marks[i] === k}">${w}</button>`).join("")}</div></li>`).join("")}</ul>
+   <div class="send"><button id="copy">Copy my answers</button><span class="soft" id="copied" role="status"></span></div>`;
+  $("looks").querySelectorAll("[data-go]").forEach(b => b.onclick = () => { go(+b.dataset.go); $("turn").scrollIntoView({block: "start"}); });
+  $("looks").querySelectorAll("[data-k]").forEach(b => b.onclick = () => {
+    const {i, k} = b.dataset; marks[i] = marks[i] === k ? undefined : k;
+    try { localStorage.setItem(KEY, JSON.stringify(marks)); } catch (e) {}
+    b.parentNode.querySelectorAll("button").forEach(o => o.setAttribute("aria-pressed", marks[i] === o.dataset.k)); });
+  $("copy").onclick = async () => {
+    const text = `${D.date} ${D.me} vs ${D.opp} ${D.result}\n` + notes.map((n, i) => `T${n.turn} ${n.kind} "${n.title}": ${RATE[marks[i]] || "no answer"}`).join("\n");
+    const box = document.createElement("textarea"); box.value = text; document.body.append(box); box.select();
+    let ok = document.execCommand("copy"); box.remove();
+    if (!ok) try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {}
+    $("copied").textContent = ok ? "Copied." : "The browser blocked copying."; };
 }
 
 const VERB = {draw: "Drew", play: "Played", use: "Used", power: "Hero power", attack: "Attacked with", rewind: "Rewind:"};
@@ -176,6 +219,7 @@ function turn() {
   let h = `<div class="turnhead"><h2>Turn ${r.turn}</h2>${has ? `<span class="soft">${r.mana} mana, ${r.myDeck} cards left in my deck, ${r.oppDeck} in theirs</span>` : ""}
    <nav><button id="prev" ${current === 1 ? "disabled" : ""}>Previous turn</button><button id="next" ${current === D.turns ? "disabled" : ""}>Next turn</button></nav></div>`;
   if (r.missed) h += missed(r.missed);
+  notes.filter(n => n.turn === r.turn).forEach(n => h += `<div class="here ${n.kind}">${line(n)}</div>`);
   if (has) {
     h += `<div class="table">${board(r.oppBoard, "opp", "Enemy", r.oppHealth)}${board(r.myBoard, "me", "Me", r.myHealth)}</div>
      <div class="hands"><div><h3>My hand</h3><div class="cards">${r.hand.map(c => `<span class="card"><b>${c.cost}</b>${esc(c.name)}</span>`).join("") || `<span class="soft">Empty</span>`}</div></div>
@@ -184,7 +228,7 @@ function turn() {
   const mine = list("What I did", r.mine, "me"), theirs = list("What the enemy did", r.theirs, "opp");
   h += `<div class="two"><div>${D.first ? mine + theirs : theirs + mine}</div><div>`;
   if (r.guesses && r.guesses.length) h += `<h3>Best guesses for the enemy's next turn</h3>
-    ${r.unfamiliar ? `<p class="warn">This deck looks like none I have met. Don't trust these guesses.</p>` : ""}    ${r.guesses.map(g => `<div class="g"><span>${esc(g.name)}</span><span class="track"><div class="fill" style="width:${Math.min(g.chance * 500, 100)}%"></div></span><span class="num">${Math.round(g.chance * 100)}%</span>${g.came ? "<em>turn ${g.came}</em>" : "<span></span>"}</div>`).join("")}
+    ${r.unfamiliar ? `<p class="warn">This deck looks like none I have met. Don't trust these guesses.</p>` : ""}    ${r.guesses.map(g => `<div class="g"><span>${esc(g.name)}</span><span class="track"><div class="fill" style="width:${Math.min(g.chance * 500, 100)}%"></div></span><span class="num">${Math.round(g.chance * 100)}%</span>${g.came ? `<em>turn ${g.came}</em>` : "<span></span>"}</div>`).join("")}
     <p class="soft" style="margin-top:8px;font-size:15px">Chance that the card is shown next turn, from older matches only. Green: the turn it really came. A full bar means 20%: which card comes also depends on what they draw.</p>`;
   if (r.deckLeft && r.deckLeft.length) h += `<details><summary>Cards left in my deck</summary><div class="cards" style="margin-top:10px">${r.deckLeft.map(c => `<span class="card" style="padding-left:9px">${esc(c.name)}${c.count > 1 ? " &times;" + c.count : ""}</span>`).join("")}</div></details>`;
   $("turn").innerHTML = h + "</div></div>";
@@ -213,7 +257,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowLeft") go(current - 1); if (e.key === "ArrowRight") go(current + 1);
 });
 let wait; addEventListener("resize", () => { clearTimeout(wait); wait = setTimeout(plot, 80); });
-head(); after(); go(current); document.fonts && document.fonts.ready.then(plot);
+head(); after(); looks(); go(current); document.fonts && document.fonts.ready.then(plot);
 </script>
 </body>
 </html>

@@ -32,6 +32,7 @@ class Event:
     kind: str        # draw | play | use | power | attack | rewind
     card: str
     target: str = ""
+    foes: int = 0       # enemy minions on the board when it began
 
 
 @dataclass
@@ -114,6 +115,7 @@ class Match:
     # (what I did, damage we predicted, damage the enemy hero really took)
     damage_checks: list = field(default_factory=list)
     enemy_turns: list = field(default_factory=list)      # [EnemyTurn]
+    playable: dict = field(default_factory=dict)         # my turn -> (enemy minions, [(card, cost)] I could still play) at its end
 
 
 class _Recorder(EntityTreeExporter):
@@ -132,6 +134,7 @@ class _Recorder(EntityTreeExporter):
         self.saved_turns = set()
         self.enemy_turns = {}   # turn -> EnemyTurn; after a rewind the later one is real
         self._my_unspent, self._opp_unspent = None, None
+        self.playable = {}
 
     # ---- small helpers -------------------------------------------------
     @property
@@ -165,6 +168,7 @@ class _Recorder(EntityTreeExporter):
         record = None
         if self._depth == 0 and packet.type in (BlockType.PLAY, BlockType.ATTACK):
             entity = self._entity(packet.entity)
+            foes = self._targets()
             if entity is not None and entity.type != CardType.GAME:
                 record = (self.turn, self._is_mine(entity), entity,
                           getattr(entity, "card_id", None), packet)
@@ -180,11 +184,17 @@ class _Recorder(EntityTreeExporter):
         if record:
             # Put the action BEFORE the draws it caused.
             event = self._action(*record)
+            event.foes = foes
             if event.kind == "play" and on_board:
                 event.kind = "use"       # a location or titan that was already on the board
             self.events.insert(position, event)
             self._acted(event, entity)
         self._note_opponent_cards()
+
+    def _targets(self):
+        """Enemy minions something can hit; permanents such as portals can't be touched."""
+        return sum(e.type == CardType.MINION and not e.tags.get(GameTag.UNTOUCHABLE)
+                   for e in self.opp.in_zone(Zone.PLAY))
 
     def _acted(self, event, entity):
         """Called after every action; the live view keeps lists of played cards."""
@@ -194,6 +204,12 @@ class _Recorder(EntityTreeExporter):
             d = lethal.read_decision(self.game, self.me, self.opp, self.turn, packet.options)
             if d:
                 self.decisions.append(d)
+            # The game itself says what can be played. The last list of a turn is what I left.
+            hand = [self.game.find_entity_by_id(o.entity) for o in packet.options
+                    if isinstance(o.entity, int) and o.error is None]
+            self.playable[self.turn] = self._targets(), [
+                (cards.card_name(e.card_id), e.tags.get(GameTag.COST, 0))
+                for e in hand if e is not None and e.zone == Zone.HAND]
 
     def _expected_damage(self, packet):
         """What our lethal math says this action does to the enemy hero, if anything."""
@@ -442,6 +458,7 @@ def parse(raw):
         mulligan=rec.mulligan(), decisions=rec.decisions,
         won_on_my_turn=rec.won_on_my_turn, saved_turns=rec.saved_turns,
         damage_checks=rec.damage_checks,
+        playable=rec.playable,
         enemy_turns=[t for _, t in sorted(rec.enemy_turns.items())],
         final_health=(max(rec._health(me.hero), 0), max(rec._health(opp.hero), 0)),
     )

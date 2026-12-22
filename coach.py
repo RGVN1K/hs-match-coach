@@ -1,6 +1,7 @@
 """Command line entry point.
 
 python coach.py report  <replay file | session folder> [--game N] [--save FILE | --html FILE]
+python coach.py review  [--game N]                      the last match (N = 2: the one before) in the browser
 python coach.py dataset <HDT Replays folder> [--out data]
 python coach.py evaluate [--data data]
 python coach.py lethal  <HDT Replays folder> [--out data]
@@ -67,6 +68,11 @@ def main():
     r.add_argument("--html", metavar="FILE", help="write a visual report you can open in a browser")
     r.add_argument("--data", default="data",
                    help="folder made by `dataset`; adds deck guesses when it exists")
+    w = sub.add_parser("review", help="open the review of a match the live view saved")
+    w.add_argument("path", nargs="?", help="a replay file; left out: the matches saved in data/")
+    w.add_argument("--game", type=int, default=1, help="1 = the last saved match, 2 = the one before, ...")
+    w.add_argument("--data", default="data")
+    w.add_argument("--no-open", action="store_true", help="only write the page")
     v = sub.add_parser("live", help="show the live panels above the game")
     v.add_argument("path", nargs="?", help="the game's Logs folder; remembered after the first time")
     v.add_argument("--data", default="data")
@@ -113,6 +119,21 @@ def main():
 
     if args.cmd == "lethal":
         print(scan.run(args.path, args.out, args.workers))
+        return
+
+    if args.cmd == "review":
+        from hscoach.visual import save_review
+        import webbrowser
+        saved = sorted((Path(args.data) / "saved").glob("*.zip"))
+        if not args.path and not 1 <= args.game <= len(saved):
+            sys.exit(f"{len(saved)} saved matches in {args.data}/saved. Give a replay file, or play one with `live` on.")
+        try:
+            page = save_review(parse(sources.read_replay(args.path or saved[-args.game])), args.data)
+        except (MatchError, OSError, KeyError) as e:
+            sys.exit(f"Could not read that match: {e}")
+        print(f"Saved to {page}")
+        if not args.no_open:
+            webbrowser.open(page.resolve().as_uri())
         return
 
     if args.cmd == "secrets":

@@ -60,7 +60,7 @@ def _turn(match, turn, snapshot, lethal, guess):
     return data
 
 
-def to_data(match, guesses=None):
+def to_data(match, guesses=None, notes=()):
     m, guesses = match, guesses or {}
     snapshots = {s.turn: s for s in m.snapshots}     # after a rewind the later one is real
     lethals = {d.turn: d for d in missed(m)}
@@ -72,16 +72,41 @@ def to_data(match, guesses=None):
                       "name": card_name(c.card_id) if c.card_id else None} for c in m.mulligan],
         "seen": [{"turn": c.turn_seen, "name": card_name(c.card_id), "drawn": c.turn_drawn,
                   "origin": c.origin} for c in m.opp_deck_seen],
+        "notes": [vars(n) for n in notes],
         "rounds": [_turn(m, t, snapshots.get(t), lethals.get(t), guesses.get(t))
                    for t in range(1, m.turns + 1)],
     }
 
 
-def render_html(match, guesses=None):
+def render_html(match, guesses=None, notes=()):
     page = (ASSETS / "report.html").read_text(encoding="utf-8")
     for weight in ("400", "600"):
         font = base64.b64encode((ASSETS / f"barlow-{weight}.woff2").read_bytes()).decode()
         page = page.replace(f"{{{{font{weight}}}}}", font)
     # "</" inside a card name must not be able to close the script tag.
-    data = json.dumps(to_data(match, guesses), ensure_ascii=False).replace("</", "<\\/")
+    data = json.dumps(to_data(match, guesses, notes), ensure_ascii=False).replace("</", "<\\/")
     return page.replace("{{data}}", data)
+
+
+def knowledge(match, data_dir):
+    """(guesses per turn, chance of a clear per turn) from older matches and saved deck lists."""
+    from . import decklists, predict
+    from .report import guess_by_turn
+    from .review import clear_chances
+    if not (Path(data_dir) / "matches.csv").exists() or match.format not in ("STANDARD", "WILD"):
+        return None, {}
+    past = predict.load_decks(data_dir, match.format)
+    lists = decklists.as_past_decks(decklists.DeckFile(data_dir).load(), match.format, past)
+    # The guesses are measured on Standard only, so only those are shown.
+    guesses = guess_by_turn(match, past, lists=lists) if match.format == "STANDARD" else None
+    return guesses, clear_chances(match, past, lists)
+
+
+def save_review(match, data_dir):
+    """Write the review of a finished match to <data>/reviews and return its path."""
+    from .review import review
+    guesses, chances = knowledge(match, data_dir)
+    path = Path(data_dir) / "reviews" / f"{re.sub('[^0-9]+', '-', match.date)}_{match.my_class}_vs_{match.opp_class}.html"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(render_html(match, guesses, review(match, chances)), encoding="utf-8")
+    return path

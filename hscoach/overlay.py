@@ -6,11 +6,13 @@ only ask Windows which window is in front and where it is.
 import ctypes
 import json
 import sys
+import webbrowser
 import tkinter as tk
 from pathlib import Path
 from tkinter import font as tkfont
 from typing import NamedTuple
 
+from .visual import save_review
 from . import cards
 
 GAME_TITLE, GAME_PROGRAM = "Hearthstone", "hearthstone.exe"
@@ -173,6 +175,7 @@ class Panel:
         self.grab, self.moved, self.visible = None, False, True
         self.ticks = 0                  # looks since the panel came back
         self.links, self.pressed, self.opened = [], None, None      # cards you can click to read
+        self.actions = {}           # key of a line -> what a click on it does
         self.canvas.bind("<ButtonPress-1>", self._press)
         self.canvas.bind("<B1-Motion>", self._drag)
         self.canvas.bind("<ButtonRelease-1>", self._release)
@@ -248,6 +251,8 @@ class Panel:
                     hidden = self.settings["hidden"]
                     hidden.remove(self.pressed) if self.pressed in hidden else hidden.append(self.pressed)
                     return self.on_change()
+                if self.pressed in self.actions:
+                    return self.actions[self.pressed]()
                 self.opened = None if self.opened == self.pressed else self.pressed
                 self.on_change()
             return
@@ -594,9 +599,14 @@ def draw_deck(p, pic):
     p.end()
 
 
-def draw_waiting(p, message):
+def draw_waiting(p, message, review=None):
     p.begin()
     p.text(message, SOFT, p.small)
+    if review:
+        top = p.y
+        p.text("Open the review of this match", INK, p.bold)
+        p.links.append((top, p.y, "!review"))
+        p.actions["!review"] = lambda: webbrowser.open(Path(review).resolve().as_uri())
     p.end()
 
 
@@ -702,7 +712,7 @@ class Overlay:
         self.root.withdraw()
         self.tail, self.match, self.guesser = tail, match, guesser
         self.settings, self.always, self.last = settings, always, None
-        self.archive, self.news = archive, ""
+        self.archive, self.news, self.review = archive, "", None
         self.game, self.found = GameWindow(self.root), False
         self.art = art if art and art.ok else None
         self.preview = Preview(self.root, self.art) if self.art else None
@@ -735,7 +745,7 @@ class Overlay:
             draw_deck(self.deck, pic)
         else:
             draw_waiting(self.enemy, "Waiting for a match. Click a card to read it, a title to fold a panel, the padlock to move it.")
-            draw_waiting(self.deck, self.news or "Your deck appears here when a match starts.")
+            draw_waiting(self.deck, self.news or "Your deck appears here when a match starts.", self.review)
 
     def read(self):
         try:
@@ -762,6 +772,12 @@ class Overlay:
             self.news = (f"Saved: {match.my_class.title()} vs {match.opp_class.title()}, "
                          f"{match.result.lower()} on turn {match.turns}. The next guesses use it.")
             print(self.news)
+            try:
+                self.review = save_review(match, self.archive.data_dir)
+                print(f"Review: {self.review}")
+            except Exception as e:      # the match is saved already; only its page is missing
+                self.review = None
+                print(f"No review page: {type(e).__name__}: {e}", file=sys.stderr)
             self.draw(force=True)
 
     def follow(self):
