@@ -124,9 +124,13 @@ How much could that help? I simulated it on June-July 2026: for each match, the 
 of the same class that I met in other matches during the next 45 days. Two extra decks gave +3.0
 points, five +4.6, ten +5.1. Counting a list as one match of today worked best. This is an optimistic
 stand-in, because those decks come from my own later opponents. The real effect is measured by
-`evaluate` on matches played after the lists were added: on the first 10 such matches, 47.5% without
-the lists and 68.8% with them (+21 points, interval +7 to +38). A list counts only from the moment
+`evaluate` on matches played after the lists were added: on the first 29 such matches, 51.0% without
+the lists and 70.0% with them (+18.9 points, interval +13 to +26). A list counts only from the moment
 `decks.txt` was saved, so no test match can know a list from its own future.
+
+A list only helps against the deck it describes. Where one fitted at least 90% of the cards seen, the hit rate
+was 84% (59% without lists, 17 matches); where none fitted 70%, the lists changed almost nothing (6 matches).
+So `decks` and `evaluate` name the recent opponents whose deck no list knows, and the cards to look for.
 
 The lists are not in this repository: they belong to the sites they come from. Mine are copied by hand
 from HSReplay.net, for personal use and with their written permission. Thanks!

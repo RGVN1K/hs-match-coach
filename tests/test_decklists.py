@@ -83,3 +83,21 @@ def test_a_list_is_used_only_from_the_moment_it_was_saved(tmp_path):
     assert file.load()[0].known_from == datetime(2026, 12, 18)         # else the end of that day
     file.add(code({"Fireball": 1}))
     assert "# Added: " + str(date.today()) + " " in file.path.read_text(encoding="utf-8")
+
+
+def test_missing_decks_are_named_with_the_cards_to_look_for():
+    from collections import Counter
+    from datetime import date, datetime, timedelta
+    from hscoach.decklists import DeckList, coverage, what_to_copy
+    from hscoach.predict import PastDeck
+    now = datetime(2026, 12, 22)
+    known = ["Fireball", "Frostbolt", "Flamestrike", "Blizzard"]
+    other = ["Fireball", "Pyroblast", "Counterspell", "Ice Barrier"]
+    deck = DeckList("Spell Mage", "", date(2026, 12, 17), "MAGE", "STANDARD", Counter(known))
+    met = lambda names, days=1, cls="MAGE": PastDeck("m", now - timedelta(days=days), cls, 8, dict.fromkeys(names, 1))
+    found = coverage([met(known), met(other), met(other[:2]), met(other, days=40), met(known, 0, "HUNTER")], [deck])
+    assert found["MAGE"] == (2, [(now - timedelta(days=1), other[1:])])     # two cards seen: too few to say
+    assert found["HUNTER"][0] == 1 and len(found["HUNTER"][1]) == 1         # no list of that class at all
+    text = what_to_copy([met(known), met(other)], [deck])
+    assert "1 of 2" in text and "Pyroblast" in text
+    assert "Worth copying" not in what_to_copy([met(known)], [deck]) and what_to_copy([], [deck]) == ""

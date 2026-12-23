@@ -16,7 +16,7 @@ from pathlib import Path
 from hearthstone.deckstrings import Deck
 
 from . import cards
-from .predict import PastDeck
+from .predict import PastDeck, load_decks
 
 _CODE = re.compile(r"(?<![\w+/=])AAE[A-Za-z0-9+/]{8,}={0,2}")
 _FORMATS = {1: "WILD", 2: "STANDARD"}
@@ -148,6 +148,61 @@ def closest(decks, fmt, hero_class, seen, minimum=3, share=0.7):
     return (deck, hits) if hits >= minimum and hits >= share * len(seen) else None
 
 
+COVERED = 0.7       # below this share of the cards seen, the lists did not help the guesses
+MIN_SEEN = 4
+
+
+def fit(seen, decks):
+    """(share of the cards seen that are in the best list, that list). `decks`: lists of one class."""
+    if not seen or not decks:
+        return 0.0, None
+    best = max(decks, key=lambda d: (sum(c in d.cards for c in seen), d.added))
+    return sum(c in best.cards for c in seen) / len(seen), best
+
+
+def coverage(matches, decks, days=14, fmt="STANDARD"):
+    """Which opponents of the last `days` days had a deck that no list knows?
+
+    {class: (opponents, [(date, cards to look for)])}, most missing first. The days count back from
+    the last match. An opponent who showed fewer than MIN_SEEN cards says nothing."""
+    real, out = set(cards.collectible_costs()), {}
+    if not matches:
+        return {}
+    since = max(m.date for m in matches) - timedelta(days=days)
+    for m in matches:
+        seen = [c for c in m.first_seen if c in real]
+        if m.date < since or len(seen) < MIN_SEEN:
+            continue
+        lists = [d for d in decks if d.format == fmt and d.hero_class == m.opp_class]
+        met = out.setdefault(m.opp_class, [0, []])
+        met[0] += 1
+        share, best = fit(seen, lists)
+        if share < COVERED:
+            nowhere = [c for c in seen if not any(c in d.cards for d in lists)]
+            # First the cards no list has, then the others the closest list lacks.
+            met[1].append((m.date, nowhere + [c for c in seen if best and c not in best.cards and c not in nowhere]))
+    return dict(sorted(((k, tuple(v)) for k, v in out.items()), key=lambda x: (-len(x[1][1]), x[0])))
+
+
+def what_to_copy(matches, decks, days=14):
+    """The coverage as text: what to look for on the website next time."""
+    found = coverage(matches, decks, days)
+    if not found:
+        return ""
+    nice = lambda c: {"DEATHKNIGHT": "Death Knight", "DEMONHUNTER": "Demon Hunter"}.get(c, c.title())
+    met, missing = sum(n for n, _ in found.values()), sum(len(x) for _, x in found.values())
+    out = [f"Standard opponents of the last {days} days: {met - missing} of {met} had a deck like one of the lists."]
+    if missing:
+        out.append("  Worth copying next, if the site has a deck with these cards:")
+    for cls, (n, gaps) in found.items():
+        for day, names in gaps:
+            out.append(f"    {nice(cls):<13} {day:%d %b}  {', '.join(names[:5])}")
+    fine = [nice(c) for c, (_, gaps) in found.items() if not gaps]
+    if missing and fine:
+        out.append("  Nothing missing: " + ", ".join(fine))
+    return "\n".join(out)
+
+
 def watch(data_dir, say=print, stop=lambda: False):
     """Every deck code that gets copied while this runs goes into the file."""
     import tkinter as tk
@@ -188,4 +243,6 @@ def overview(data_dir):
                       "SHAMAN", "WARLOCK", "WARRIOR"} - {d.hero_class for d in decks if d.format == "STANDARD"})
     if missing:
         out.append("  no Standard list yet: " + ", ".join(m.title() for m in missing))
+    if (Path(data_dir) / "matches.csv").exists():
+        out += ["", what_to_copy(load_decks(data_dir), decks)]
     return "\n".join(out)

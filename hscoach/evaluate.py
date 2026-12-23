@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .cards import collectible_costs
-from .decklists import DeckFile, as_past_decks
+from .decklists import COVERED, DeckFile, as_past_decks, fit, what_to_copy
 from .predict import UNFAMILIAR, Predictor, Timing, chance_to_appear, history, load_decks
 
 SEASON_START = datetime(2026, 1, 1)     # older matches are from a different card pool
@@ -160,6 +160,25 @@ def clear_check(decks, start, end):
     return lines
 
 
+def by_fit(decks, lists, fmt, without, with_lists):
+    """Do the lists help more when one of them looks like the opponent's deck?
+
+    The fit is measured on every card seen in the match, so this explains the result afterwards. It is
+    not known in advance."""
+    real, share = collectible_names(), {}
+    for d in decks:
+        same = [x for x in lists if x.format == fmt and x.hero_class == d.opp_class]
+        share[d.match_id] = fit([c for c in d.first_seen if c in real], same)[0]
+    out = []
+    for title, low, high in ((f"a list fits {0.9:.0%} or more", .9, 2), (f"{COVERED:.0%} to 90%", COVERED, .9),
+                             (f"less than {COVERED:.0%}", -1, COVERED)):
+        a, b = ([r for r in rows if low <= share[r["match"]] < high] for rows in (without, with_lists))
+        if a and b:
+            out.append(f"     {title:<26} {len({r['match'] for r in a}):>3} matches   "
+                       f"{rate(a):4.0%} without, {rate(b):4.0%} with")
+    return out
+
+
 def run(data_dir):
     out, saved = [], []
     cache = {}
@@ -190,8 +209,12 @@ def run(data_dir):
                 lo, hi = interval(more, best)
                 out[-1:] = [f"   {len(same)} matches since the deck lists were added: {rate(best):.1%} without them,"
                             f" {rate(more):.1%} with them, {100 * (rate(more) - rate(best)):+.1f} points"
-                            f"   ({100 * lo:+.1f} to {100 * hi:+.1f})", ""]
+                            f"   ({100 * lo:+.1f} to {100 * hi:+.1f})",
+                            *by_fit(decks, DeckFile(data_dir).load(), fmt, best, more), ""]
         saved += [dict(period=title, **r) for r in rows]
+    lists = DeckFile(data_dir).load()
+    if lists and "STANDARD" in cache:
+        out.append(what_to_copy(cache["STANDARD"], lists))
     if saved:
         with open(Path(data_dir) / "evaluation.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, saved[0].keys())
