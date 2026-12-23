@@ -205,17 +205,63 @@ so the real number is higher. Special minion effects can still surprise it.
 ## Match review
 
 When a match ends, the live view writes a page to `data/reviews/` and the panel offers to open it. It
-lists the turns worth a second look:
+plays every turn as a film: both boards, my hand and the card that was played, with the result of each step
+(who was hit, who left, what came). Arrows show who hit whom and for how much, solid for an
+attack and dotted for a card effect; the amounts are the ones the game
+logs, not guesses. Step through it with the arrow keys, or press Play match and it runs to the end. The card pictures come from
+`data/art`, the page only points at them;
+`coach.py art` brings the pictures of all cards in the saved matches and deck lists and names the ones that don't exist. 
+
+**My plan** says what the deck was trying to do and whether it worked. The same turn means different things to different decks:
+one that only hits the hero is late on turn 10, one with a quest to survive ten turns is just getting there. A deck is
+recognised by the card it is built around (`hscoach/plans.py`). A few numbers of the match stand next to what is usual in my
+own wins and losses with that plan, from 3 of each on. They compare and don't explain: a match that goes well also lasts
+long enough to finish a quest.
+
+**Who was ahead** sums up the match in three rows after every round: the race, cards in hand and the board.
+In turns 6 to 9 the player with more cards won 64%, the one with fewer 36%. For the board in turns 3 to 5 it is less clear:
+8 or more behind won 36%, but the interval goes from 25% to 49%.
+
+**What decided it** names at most three turns, told with the end in mind: only turns that went the winner's way. One is the
+turning point, after which the winner stayed ahead for good; nothing after it is listed. **Every turn** lists the whole match.
+
+The idea is what players call the clock: in how many turns does a board kill the enemy hero, if nobody answers? At 20 health
+each, my 11 attack needs 2 turns and their 4 attack needs 5, so they have to answer and I don't. The first version called
+every big hit critical. Measured on 147 of my matches, the race says more than the size:
+
+| A player who faced death within 3 turns and then | Won |
+|---|---|
+| made a big play that bought 2 turns or more | 58% (54% to 63%) |
+| made a big play, but was still the slower one | 18% (8% to 30%) |
+| made no big play and was still the slower one | 26% (18% to 32%) |
+
+Big: 8+ damage, 4+ minions removed (or 3 at once), 10+ health gained, or 30+ attack and health added. From 4 turns on, an
+answer made no difference. Two warnings: a player who can't answer is often losing already, so this doesn't prove that an
+answer would have won, and the rule was found on these same matches. `coach.py race <Replays folder>` asks all saved matches.
+
+Below the film are the notes worth a second look:
+
+- **A better trade**: the same attackers in another order or at other targets, with everything that died still dead, no less
+  damage to the hero and at least one more minion kept or killed. The page plays the better attacks and shows the board they leave.
+  My real attacks run through the same rules first, and if the result is not exactly what the game logged, nothing is claimed.
+  On 151 matches it could check 424 of 996 series of attacks and found 4 better trades. All 4 were checked by hand.
+  The rest had cards whose text changes a fight, or an enemy secret in play.
 
 - **Mana left over** while a card could be played. The game's own list of legal plays says what was possible.
   Cards that are often held on purpose are left out: a Rush minion with nothing to attack, a board clear.
+- **A card stayed in my hand** although it would have slowed down a threat. Whether a card is an answer depends on the table, so
+  the program plays it there: a clear, removal, freeze, Taunt or healing I could pay for, alone and aimed as well as possible,
+  and counts the race again. A small Taunt wins a turn against small minions and nothing against big ones. 22 times in 151 matches.
 - **More minions on a big board** although a clear was likely, whether or not it came.
 - **Good order**: enemy minions removed before an effect that hits a random enemy.
-- **Big swings** in health and board.
+
+`coach.py review` makes pages for the last 20 saved matches, with a list to pick from at the top.
+Each note opens the film at the play it is about. "Where the health went" adds up all damage by the card that dealt it.
 
 It asks instead of judging, for a reason. A win chance model on 970 matches (health, board, hand, turn)
 was right 56% of the time on later matches, barely better than a coin, so it can't tell whether a play was a
-mistake. Each note can be marked useful or not; the marks decide which kinds of notes stay.
+mistake. `coach.py review --rate` puts notes of every
+kind from many matches on one page, to be marked useful or not; the marks decide which kinds stay.
 
 ## Live panels
 
@@ -248,11 +294,21 @@ The panels are ordinary windows that float above the game. The program reads the
   works for cards in the deck list too. The rule comes from the card's text ("Draw a spell that costs
   (5) or more"); a text that isn't fully understood is left out instead of guessed. In real
   matches, 95 of 99 cards really drawn fit the rule.
+- **Kind of deck**: what the enemy most likely plays ("Chef Druid 86%"), from the names of the copied deck lists. Lists with
+  the same name count together. On 36 matches where one kind fits clearly it was right 69% of the time after turn 1, 78%
+  after turns 2 and 4, and 89% after turn 6; always saying the most common kind is right 58%. When a few cards were
+  seen and no list has most of them, it says nothing. While `coach.py decks` runs, the deck code is enough: a new
+  list gets the name of the most similar one when 70% of the cards are the same (right for 78 of 81 lists). Otherwise it asks
+  for the title, which can be copied before or after the code.
 - **Keep in mind** lists facts about the opponent, never a move: the chance of a board clear next
   turn (only when I have minions it can reach), what their board and Hero Power can hit me for (plus
   burn they may have, if their mana allows), and what a face-down secret can still be. A board clear is told apart from slower effects by its text. The
   chance comes from the cards they may have, how late it is, and who has more minions; see "Ideas
   about turns". It shows from 10%.
+- **Turns to kill** in the same list: how many turns each board needs if nobody answers, shown once one side needs 3 or less.
+  Only what lies on the table counts, which both players can see. It names the threat, not a move.
+  Click it for the chance that my next draw is an answer (clear, removal, freeze, Taunt or healing).
+- **Quests** of both sides with their progress and text, next to the other totals.
 - **Secrets** are crossed out one by one. The game shows the class of a face-down secret, and every
   secret must go off when its condition is met: I attack their hero and they gain no Armor, so it is
   not Ice Barrier. Click for what is left and why the others are out. When it isn't clear that a secret had
@@ -312,3 +368,84 @@ and the test match has names and account ids replaced. Visual reports never incl
 name.
 
 The report font is Barlow, under the SIL Open Font License (`hscoach/assets/FONT-LICENSE.txt`).
+
+## Kinds of deck
+
+Many decks share most of their cards, and one card, often a legendary, gives the deck its name and its way of playing. A
+legendary that every deck of the class runs says nothing. `hscoach/kinds.py` finds the cards that set a kind apart: many lists
+of this kind have them, few others do. Of the best such cards 36% are legendaries, while legendaries are 23% of all cards.
+
+`coach.py decks --test` hides every copied list 100 times and recognises it from some of its cards. Lists that are 90% the same
+are hidden together, because a near copy in the training part would make the test too easy. On 173 lists of 59 kinds:
+
+| Lists of that kind it knew | 2 cards seen | 4 | 8 |
+|---|---|---|---|
+| 1 | 40% | 55% | 65% |
+| 3 | 56% | 69% | 78% |
+| 5 or more | 83% | 88% | 94% |
+| All with at least one | 57% | 68% | 76% |
+| ... one of the first two | 80% | 86% | 89% |
+
+More lists help more than a better model. Eleven models were compared in repeated tests: single lists, whole kinds, a trained
+classifier, mixes of them, extra weight for legendaries, and borrowing from decks of other classes with the same word in their
+name (C'Thun, Herald). None names more decks correctly than the simplest one by more than the noise. The average of "one of these lists,
+a few cards swapped" and "the kind as a whole" gives the same first answers but more honest chances, so that one is used.
+
+What did help is the names. Some cards set a rule for the whole deck, and the text of the card then says what the deck is:
+Timethief Rafaam, Azalina Soulsever (40 Health, 20 cards), Chef Neth'rek (only cards for 3 or less), and Mug'Zee, which gives
+another Hero Power to a deck without spells than to one without minions. Three lists called "Herald Shaman" had no spells and are
+Zee decks. Some names need two cards together: Irida Sinseeker with C'Thun is the Void version of the Demon Hunter deck, and
+"Pure" (no Neutral cards) Paladins with Gnomish and Mekkatorque's Aura are Aura decks. After 4 cards the kind is right in 68% of
+the tests instead of 64%, after 8 in 76% instead of 71%.
+
+Some kinds are one deck in two versions. The test lists these twins with the few cards that make the difference, and the live
+panel shows which card would settle it between the two most likely kinds. When such a card is shown it is right 82% of the time.
+As a check from outside, the rules of [d0nkey.top](https://github.com/borisbabic/d0nkey.top) (AGPL-3.0, not
+copied here), pointed out by neon31 of Hearthstone-Decks.net, split the same lists the same way in 90% of the cases.
+
+`coach.py decks --plans` opens a page that asks what each kind wants: hit my hero, win with the board, outlast me or fulfil a
+condition. The answers stay in `data/enemy_plans.json`. While playing, kinds that want the same add up, so the plan is
+known earlier and more surely than the kind: decks that get mixed up mostly want the same thing.
+
+| Plan (my labels) | 2 cards seen | 4 | 8 |
+|---|---|---|---|
+| Hits my hero | 62% | 81% | 90% |
+| Wins with the board | 90% | 92% | 93% |
+| Outlasts me | 75% | 82% | 90% |
+| Fulfils a condition | 75% | 91% | 96% |
+| All | 83% | 89% | 93% |
+
+39 of the 60 kinds win with the board, so always saying that is right 64% of the time; the rows matter more than the last line.
+For a kind of deck that no list knows the plan can't be read from its cards yet. Hiding whole kinds, the best model was right 77%
+against 65% for always saying "board", but found only 40% of the decks with a condition. So nothing is shown for those.
+
+## Deck against deck
+
+`coach.py decks --matchups` puts any two decks next to each other, and every match page has the same for that match. The facts
+come from the card texts (`hscoach/deck_text.py`): starting Health, clears, removal, Taunt, healing, damage from the hand. My own
+matches turn some of them into turns: in the 7 matches I lost to decks that hit my hero, the last 10 damage took them 2 turns, so
+the 40 Health of Azalina Soulsever buy about that much. `coach.py race` fills the record from old replays.
+
+| Check | Result |
+|---|---|
+| Damage cards in the text against damage those cards did per turn, 110 matches | correlation 0.36 |
+| Chance to have drawn a clear by turn 7: said 49%, 68%, 90% | seen in 24%, 47%, 62%; an unplayed one in hand stays unseen |
+| Does a score from the texts say who wins? 38 published statements | right 34% to 61%; naming the generally stronger deck: 68% |
+
+So the page describes and names no favourite. The statements came from the
+[Data Reaper Reports](https://www.vicioussyndicate.com/vs-data-reaper-report-363/) and [HS Pulse](https://hspulse.net/hs) and were
+only used for this check.
+
+## Tried and left out
+
+- **Completing half-seen decks** from similar ones before guessing. On the matches used for choosing it was worth +2.4 points in the
+  top 10 (+1.3 to +3.6). On later matches: +0.6 (-0.7 to +1.8) for August to 15 December, +4.5 (+1.9 to +7.3) since then, +0.4 in Wild.
+  With my copied deck lists it adds nothing (0.0 on 29 matches), and I use those, so it stays out.
+- **Ranking the guesses with a trained model** (mana, card type, timing per card): +1 point at best, inside the noise.
+- **Attacks left unused** at the end of a turn: 59 of 1,625 turns, nearly all for 3 damage or less.
+- **Things guides warn about that made no difference in my matches**: mana left over, a skipped Hero Power, the turn the Coin is
+  played, more or fewer cards in the deck. The notes about left-over mana stay, because they only ask.
+- **A win chance from the race, hand, health and board**: right 58% of the time, still too weak to judge a play.
+- **Attacking minions instead of the hero while they threaten to kill me**: of 122 turns where I left a threat standing I hit
+  the hero in 8, so there was no habit to point out.
+- **When a quest will be done**, from its pace so far: 143 guesses, 24% right within a turn. Only the progress is shown.

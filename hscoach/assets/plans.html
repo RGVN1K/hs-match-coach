@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What does this deck want?</title>
+{{style}}
+<style>
+main{max-width:1120px;padding-bottom:120px}
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 24px;margin:20px 0 0;padding:0;list-style:none}
+.how b{font-weight:600}
+h2{margin-top:36px}
+.kind{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 24px;align-items:center;border-top:1px solid var(--rule);padding:12px 0}
+.kind h3{font-size:19px;margin:0}
+.kind p{color:var(--soft);max-width:70ch}
+.kind .pickone{display:flex;gap:6px;flex-wrap:wrap}
+.pickone button{font-weight:400;font-size:15px;padding:6px 11px}
+.pickone button[aria-pressed=true]{background:var(--ink);color:var(--ground);border-color:var(--ink)}
+.foot{position:fixed;left:0;right:0;bottom:0;background:var(--ground);border-top:2px solid var(--ink)}
+.foot div{max-width:1120px;margin:0 auto;padding:12px 24px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+@media (max-width:760px){.kind{grid-template-columns:minmax(0,1fr)}}
+</style>
+<main>
+ <h1>What does this deck want?</h1>
+ <p class="lede">Pick how each deck tries to win. Leave out the ones you don't know. The cards named are the ones that set it apart from the other decks of its class.</p>
+ <ul class="how" id="how"></ul>
+ <div id="list"></div>
+</main>
+<div class="foot"><div><button id="copy">Copy my answers</button><span id="state" role="status"></span></div></div>
+{{board}}
+<script id="data" type="application/json">{{data}}</script>
+<script>
+const PAGE = JSON.parse(document.getElementById("data").textContent), K = PAGE.kinds, P = PAGE.plans, $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+Cards.setup(PAGE.cards, "{{art}}");
+const KEY = "deck plans";
+let marks = {};
+try { marks = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+const of = k => k.kind in marks ? marks[k.kind] : k.plan;
+const state = text => $("state").textContent = text || `${K.filter(of).length} of ${K.length} answered`;
+$("how").innerHTML = Object.values(P).map(([name, what]) => `<li><b>${esc(name)}</b><br>${esc(what)}</li>`).join("");
+let cls = "";
+$("list").innerHTML = K.map((k, i) => (k.cls !== cls ? `<h2>${esc(cls = k.cls)}</h2>` : "") + `<div class="kind"><div><h3>${esc(k.kind)}</h3>
+ <p>${k.cards.length ? k.cards.map(c => Cards.name(c.name)).join(", ") : "No card sets it apart yet"}</p></div>
+ <div class="pickone" role="group" aria-label="${esc(k.kind)}">${Object.entries(P).map(([p, [name]]) => `<button data-i="${i}" data-p="${p}" aria-pressed="${of(k) === p}">${esc(name)}</button>`).join("")}</div></div>`).join("");
+$("list").onclick = e => {
+  const b = e.target.closest("[data-p]"); if (!b) return;
+  const k = K[b.dataset.i]; marks[k.kind] = of(k) === b.dataset.p ? "" : b.dataset.p;
+  try { localStorage.setItem(KEY, JSON.stringify(marks)); } catch (e) {}
+  b.parentNode.querySelectorAll("button").forEach(o => o.setAttribute("aria-pressed", of(k) === o.dataset.p)); state();
+};
+$("copy").onclick = async () => {
+  const text = "Plans of decks\n" + K.filter(of).map(k => `${k.kind} = ${of(k)}`).join("\n");
+  const box = document.createElement("textarea"); box.value = text; document.body.append(box); box.select();
+  let ok = document.execCommand("copy"); box.remove();
+  if (!ok) try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {}
+  state(ok ? "Copied. The program saves it when it is running, and you can paste it into the chat." : "The browser blocked copying.");
+};
+state();
+</script>

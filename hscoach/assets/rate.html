@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rate the review notes</title>
+{{style}}
+<style>
+main{max-width:1120px;padding-bottom:120px}
+.item{border-top:1px solid var(--rule);padding:22px 0}
+.item h2{font-size:22px}
+.item .when{color:var(--soft)}
+.item a{color:var(--ink)}
+.item>p{max-width:74ch}
+.item .film{min-height:560px}
+.item em{font-style:normal;font-weight:600}
+.answer{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.answer button[aria-pressed=true]{background:var(--ink);color:var(--ground);border-color:var(--ink)}
+.answer input{flex:1;min-width:220px;font:400 16px Barlow,"Segoe UI",sans-serif;color:var(--ink);background:var(--panel);
+ border:1.5px solid var(--rule);border-radius:5px;padding:7px 11px}
+.answer input::placeholder{color:var(--soft);opacity:1}
+.answer input:focus-visible{outline:2px solid var(--me);outline-offset:1px}
+.foot{position:fixed;left:0;right:0;bottom:0;background:var(--ground);border-top:2px solid var(--ink)}
+.foot div{max-width:1120px;margin:0 auto;padding:12px 24px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+</style>
+<main>
+ <h1>Does this note help me?</h1>
+ <p class="lede">Rate the note, not the play. Useful: it showed me something, or I might play differently next time.
+ Not useful: I knew it, there was nothing to do about it, or it is wrong.</p>
+ <div id="list" style="margin-top:32px"></div>
+</main>
+<div class="foot"><div><button id="copy">Copy my answers</button><span id="state" role="status"></span></div></div>
+{{board}}
+<script id="data" type="application/json">{{data}}</script>
+<script>
+const PAGE = JSON.parse(document.getElementById("data").textContent), D = PAGE.notes, $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+Cards.setup(PAGE.cards, "{{art}}");
+const RATE = {yes: "Useful", no: "Not useful"}, KEY = "rate notes";
+let marks = {};
+try { marks = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+const id = n => `${n.date} T${n.turn} ${n.kind}`;
+const of = n => marks[id(n)] || (marks[id(n)] = {});
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(marks)); } catch (e) {} state(); };
+function state(text) {
+  const done = D.filter(n => of(n).k).length;
+  $("state").textContent = text || `${done} of ${D.length} rated`;
+}
+$("list").innerHTML = D.map((n, i) => `<section class="item"><h2>${Cards.text(n.title)}</h2>
+ <p class="when">Turn ${n.turn}, ${esc(n.match)}. <a href="${esc(n.page)}#t${n.turn}-${n.at}" target="_blank">Open this turn</a></p>
+ <p style="margin-top:8px">${Cards.text(n.text)}${n.ask ? ` <em>${esc(n.ask)}</em>` : ""}</p>
+ <div class="film" data-film="${i}"></div>
+ <div class="answer">${Object.entries(RATE).map(([k, w]) => `<button data-i="${i}" data-k="${k}" aria-pressed="${of(n).k === k}">${w}</button>`).join("")}
+ <input data-i="${i}" aria-label="Why" placeholder="Why? (optional)" value="${esc(of(n).why || "")}"></div></section>`).join("");
+// A film is only built when it comes near the screen.
+const near = new IntersectionObserver(all => all.forEach(x => { if (x.isIntersecting) { near.unobserve(x.target); Film(x.target, D[x.target.dataset.film].film, "{{art}}", null, D[x.target.dataset.film].at); } }), {rootMargin: "600px"});
+document.querySelectorAll("[data-film]").forEach(f => near.observe(f));
+$("list").onclick = e => {
+  const b = e.target.closest("[data-k]");
+  if (!b) return;
+  const m = of(D[b.dataset.i]); m.k = m.k === b.dataset.k ? "" : b.dataset.k;
+  b.parentNode.querySelectorAll("button").forEach(o => o.setAttribute("aria-pressed", m.k === o.dataset.k));
+  save();
+};
+$("list").oninput = e => { of(D[e.target.dataset.i]).why = e.target.value; save(); };
+$("copy").onclick = async () => {
+  const text = D.map(n => `${id(n)} "${n.title}": ${RATE[of(n).k] || "no answer"}${of(n).why ? " - " + of(n).why : ""}`).join("\n");
+  const box = document.createElement("textarea"); box.value = text; document.body.append(box); box.select();
+  let ok = document.execCommand("copy"); box.remove();
+  if (!ok) try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {}
+  state(ok ? "Copied. Paste it into the chat." : "The browser blocked copying.");
+};
+state();
+</script>

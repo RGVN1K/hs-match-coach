@@ -37,6 +37,7 @@ class Side(NamedTuple):
     attacks: int
     hand: frozenset = frozenset()
     facts: dict = {}            # things that are not plays: discards, rituals completed...
+    quests: list = ()           # [dict(n, done, of)] on the table now
 
 
 class Total(NamedTuple):
@@ -210,4 +211,6 @@ ALL = (
 
 
 def totals(side):
-    return [t for t in (count(side) for count in ALL) if t]
+    # How many turns a quest still needs is not guessed: from its pace so far, only 24% of 143 guesses were right within a turn.
+    quests = [Total(q["n"], q["done"], q["of"], _text(q["n"])) for q in side.quests]
+    return quests + [t for t in (count(side) for count in ALL) if t]

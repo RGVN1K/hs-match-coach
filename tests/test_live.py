@@ -191,3 +191,16 @@ def test_next_mana_uses_the_games_cap():
     assert next_mana(p(RESOURCES=10, MAXRESOURCES=10)) == 10
     assert next_mana(p(RESOURCES=17, MAXRESOURCES=20)) == 18   # Ysera, Emerald Aspect: cap 20
     assert next_mana(p(RESOURCES=20, MAXRESOURCES=20)) == 20
+
+
+def test_the_live_race_is_the_one_of_the_report():
+    from types import SimpleNamespace
+    from hscoach.race import race
+    live, found = LiveMatch(lambda start: ("OTK", CARDS)), set()
+    for i in range(0, len(LINES), 400):
+        live.feed(LINES[i:i + 400])
+        if live.picture():
+            found.add(live.attention(SimpleNamespace(chances={}))["race"])
+    full = parse(RawMatch("x", "2026-11-04 18:43", LINES, CARDS))
+    seen = {race(s.state) for s in full.steps}
+    assert len(found) > 3 and len(found & seen) >= len(found) - 2       # a cut in the middle of a step may differ

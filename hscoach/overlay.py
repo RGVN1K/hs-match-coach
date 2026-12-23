@@ -6,13 +6,14 @@ only ask Windows which window is in front and where it is.
 import ctypes
 import json
 import sys
+import threading
 import webbrowser
 import tkinter as tk
 from pathlib import Path
 from tkinter import font as tkfont
 from typing import NamedTuple
 
-from .visual import save_review
+from .visual import card_ids, save_review
 from . import cards
 
 GAME_TITLE, GAME_PROGRAM = "Hearthstone", "hearthstone.exe"
@@ -480,12 +481,15 @@ def draw_attention(p, a):
     """Facts to keep in mind. Never a move to make."""
     rows = []
     from .attention import SHOW_CLEAR, STRONG_CLEAR
-    from .overlay_text import secret_detail
+    from .overlay_text import race_row, secret_detail
     if a["clear"] and a["clear"][0] >= SHOW_CLEAR:
         chance, which, lead = a["clear"]
         ahead = f" I am {lead} minion{'s' if lead > 1 else ''} ahead, which makes it more likely." if lead > 0 else ""
         rows.append(("Board clear next turn", f"{chance:.0%}",
                      "Most likely first: " + ", ".join(c for c, _ in which) + "." + ahead, chance >= STRONG_CLEAR))
+    race = a.get("race") and race_row(a["race"], a.get("answers"))
+    if race:
+        rows.append(("Turns to kill", *race))
     d = a["damage"]
     if d["board"] or d["lethal"]:
         power = f", {d['power']} of it from their Hero Power" if d.get("power") else ""
@@ -521,6 +525,14 @@ def draw_attention(p, a):
             p.canvas.create_rectangle(p.px(4), top + p.px(2), p.px(7), top + p.px(19), fill=WARN, width=0)
 
 
+def _plan_row(plan):
+    return plan[0], f"{plan[1]:.0%}"
+
+
+SURE_PLAN = 0.6
+SURE_KIND = 0.4     # below this the first cards fit many kinds of deck
+
+
 def draw_enemy(p, pic):
     hand = pic["enemy_hand"]
     p.begin(f"{len(hand)} in hand, {pic['enemy_deck']} in deck")
@@ -545,6 +557,18 @@ def draw_enemy(p, pic):
         p.totals(pic["enemy_totals"])
     if pic.get("attention"):
         draw_attention(p, pic["attention"])
+    if pic.get("wants") and pic["wants"][0][1] >= SURE_PLAN:
+        p.rule()
+        p.text("Their plan", SOFT, p.small, 4)
+        p.row(None, *_plan_row(pic["wants"][0]))
+    if pic.get("kinds") and pic["kinds"][0][1] >= SURE_KIND:
+        p.rule()
+        p.text("Kind of deck", SOFT, p.small, 4)
+        look = dict(pic.get("tells") or [])
+        for name, chance in pic["kinds"][:3]:
+            if chance >= 0.1:
+                p.row(None, name, f"{chance:.0%}", bar=chance,
+                      detail="Would show it is this one: " + "; ".join(look[name]) + "." if look.get(name) else "")
     if pic["closest"]:
         c = pic["closest"]
         p.rule()
@@ -775,6 +799,8 @@ class Overlay:
             try:
                 self.review = save_review(match, self.archive.data_dir)
                 print(f"Review: {self.review}")
+                if self.art:        # its pictures, while the page is not open yet
+                    threading.Thread(target=self.art.fetch_all, args=("card", card_ids(match)), daemon=True).start()
             except Exception as e:      # the match is saved already; only its page is missing
                 self.review = None
                 print(f"No review page: {type(e).__name__}: {e}", file=sys.stderr)

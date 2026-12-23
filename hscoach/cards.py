@@ -15,7 +15,7 @@ from typing import NamedTuple
 
 from hearthstone.enums import CardClass
 
-CACHE_VERSION = 3        # raise when the fields of Card change
+CACHE_VERSION = 4        # raise when the fields of Card change
 
 
 class Card(NamedTuple):
@@ -31,6 +31,7 @@ class Card(NamedTuple):
     attack: int = 0
     health: int = 0         # durability for a weapon
     card_set: str = ""      # CORE, TIME_TRAVEL, ...
+    legendary: bool = False
 
 
 _GROUPS = {"PET": "Beast", "MECHANICAL": "Mech", "BLANK": "", "INVALID": "", "NONE": ""}
@@ -42,7 +43,8 @@ def _facts(c):
     group = ", ".join(filter(None, (_GROUPS.get(n, n.replace("_", " ").title()) for n in names)))
     return Card(c.card_id, c.name, c.cost or 0, int(c.card_class or 0), bool(c.collectible),
                 c.description or "", c.dbf_id, c.type.name.replace("_", " ").capitalize(), group,
-                c.atk or 0, c.health or c.durability or 0, c.card_set.name if c.card_set else "")
+                c.atk or 0, c.health or c.durability or 0, c.card_set.name if c.card_set else "",
+                getattr(c.rarity, "name", "") == "LEGENDARY")
 
 
 def _read_package():
@@ -120,6 +122,17 @@ def standard_sets(day=None):
     return {s.name for s in STANDARD_SETS[year]}
 
 
+def versions(card_id):
+    """Other ids of the same card (reprints, copies made by other cards), most original first."""
+    card = _by_id().get(card_id)
+    if card is None:
+        return []
+    same = [c for c in _by_id().values() if c.name == card.name and c.kind == card.kind and c.card_id != card_id]
+    found = [c.card_id for c in sorted(same, key=lambda c: (not c.collectible, c.card_id.startswith("CORE_"), len(c.card_id), c.card_id))]
+    hero = re.match(r"HERO_\d\d", card_id)          # a hero skin falls back on the plain hero of its class
+    return ([hero.group()] if hero and hero.group() != card_id else []) + found
+
+
 def id_from_dbf(dbf_id):
     card = _by_dbf().get(dbf_id)
     return card.card_id if card else None
@@ -144,6 +157,12 @@ def cost_of(name):
     """Mana cost of any card, also one that only other cards or effects can give you."""
     card = _by_name().get(name)
     return card.cost if card else None
+
+
+def type_of(name):
+    """Minion, Spell, Weapon, ... or "" for a card we don't know."""
+    card = _by_name().get(name)
+    return card.kind if card else ""
 
 
 def readable(text):

@@ -1,0 +1,322 @@
+<style>
+.cn{white-space:nowrap;cursor:help;border-radius:4px}
+.cn i{display:inline-block;position:relative;width:25px;height:25px;border-radius:50%;overflow:hidden;vertical-align:-7px;margin-right:5px;background:var(--panel);border:1.5px solid var(--rule)}
+.cn i img{position:absolute;width:236%;max-width:none;left:-68%;top:-88%}
+.cn:hover{text-decoration:underline;text-underline-offset:3px}
+.cn:focus-visible{outline:2px solid var(--me);outline-offset:2px}
+.peek{position:fixed;z-index:20;width:256px;height:388px;pointer-events:none;filter:drop-shadow(0 6px 14px rgba(0,0,0,.45))}
+.peek[hidden]{display:none}
+.peek img{width:100%}
+.film{margin-top:20px;display:grid;grid-template-columns:minmax(0,1fr) 248px;grid-template-rows:auto 1fr;gap:0 24px;align-items:start}
+
+.arena{position:relative;background:var(--felt);border-radius:22px;padding:12px 16px;min-width:0}
+.half{--c:var(--me)}
+.half.opp{--c:var(--opp)}
+.hero{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:16px;color:var(--soft);min-height:34px}
+.face.mini{width:48px;height:56px;margin:0;flex:none;border-color:var(--c)}
+.hero b{color:var(--ink);font-size:21px;font-weight:600}
+.hero .life{background:var(--c);color:#fff;border-radius:17px;padding:3px 13px;font-weight:600;font-size:19px;line-height:1.4}
+.hero.struck .life{outline:3px solid var(--bad);outline-offset:2px}
+.hero.acts .life{outline:3px solid var(--ink);outline-offset:2px}
+.hero .delta{color:var(--bad);font-weight:600}
+.hero .delta.up{color:var(--good)}
+.row{display:flex;justify-content:center;align-items:flex-start;flex-wrap:wrap;gap:8px 10px;min-height:152px;padding:12px 0}
+.row .none{align-self:center;color:var(--soft)}
+.race{display:flex;justify-content:center;gap:10px;margin:0;padding:8px 0 2px;font-size:16px}
+.race span{border-radius:999px;padding:2px 14px;border:1.5px solid var(--rule);background:var(--felt)}
+.race b{font-weight:600}
+.race .me.soon{border-color:var(--me)}
+.race .opp.soon{border-color:var(--opp)}
+.race .moved{color:var(--ground);background:var(--ink);border-color:var(--ink)}
+.half.opp .row{border-bottom:2px dashed var(--rule)}
+button.unit{all:unset;box-sizing:border-box;cursor:pointer;width:96px;text-align:center;position:relative}
+.face{position:relative;width:88px;height:104px;margin:0 auto;border-radius:50%;background:var(--panel);overflow:hidden;
+ border:3px solid var(--rule)}
+.unit.loc .face{border-radius:12px}
+.unit.taunt .face{border-width:6px;border-radius:44px 44px 30px 30px}
+.unit.shield .face{box-shadow:0 0 0 4px #f2c94c}
+.unit.frozen .face{box-shadow:0 0 0 4px #7fd0f5}
+.unit.stealth .face,.unit.dormant .face{opacity:.55}
+.face img{position:absolute;width:206.5%;max-width:none;left:-51.6%;top:-24%}
+.unit span.name{display:block;font-size:14px;line-height:1.15;margin-top:12px;overflow-wrap:anywhere}
+.stat{position:absolute;top:78px;min-width:29px;height:29px;padding:0 5px;border-radius:15px;display:grid;place-items:center;
+ font-weight:600;font-size:18px;line-height:1;color:#fff}
+.stat.a{left:2px;background:#9a6a00}
+.stat.h{right:2px;background:#b3261e}
+.unit.new .face{border-color:var(--c)}
+.unit.acts .face{outline:4px solid var(--ink);outline-offset:1px}
+.unit.struck .face{outline:4px solid var(--bad);outline-offset:1px}
+.unit.gone .face img{filter:grayscale(1)}
+.tag{position:absolute;top:-7px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--ground);border-radius:9px;
+ padding:1px 8px;font-size:13px;font-weight:600;white-space:nowrap;z-index:1}
+.tag.bad{background:var(--bad);color:var(--ground)}
+.unit:focus-visible .face,.held:focus-visible,.beat:focus-visible{outline:3px solid var(--me);outline-offset:2px}
+.hand{display:flex;justify-content:center;align-items:flex-start;padding:4px 0 2px;min-height:44px}
+.half.me .hand{min-height:164px}
+.backs{gap:4px}
+.backs i{display:grid;place-items:center;width:30px;height:40px;border-radius:4px;background:var(--panel);border:2px solid var(--c);
+ font-style:normal;font-size:13px;color:var(--soft)}
+button.held{all:unset;aspect-ratio:256/388;cursor:pointer;width:104px;margin-left:-26px;position:relative;flex:0 1 104px;min-width:0;transition:transform .12s}
+button.held:first-child{margin-left:0}
+button.held:hover,button.held:focus-visible{transform:translateY(-10px);z-index:2}
+.held img{width:100%;display:block;position:relative}
+.seen>.plain{visibility:hidden}
+.held .plain{position:absolute;inset:12% 8%;border:1.5px solid var(--rule);border-radius:7px;background:var(--panel);font-size:13px;line-height:1.15;
+ padding:26px 5px 4px;text-align:center;overflow:hidden}
+.held .cost{position:absolute;left:16.8%;top:17.3%;transform:translate(-50%,-50%);min-width:27px;height:27px;border-radius:14px;background:#1d5fae;color:#fff;font-weight:600;font-size:15px;
+ display:grid;place-items:center;z-index:1}
+.story{grid-column:2;grid-row:1/3;position:sticky;top:12px;min-width:0}
+.story .big{position:relative;width:236px;height:358px;margin:0 auto}
+.story .big img{position:absolute;inset:0;width:100%}
+.story .big .plain{position:absolute;inset:30px 22px 40px;border:1.5px solid var(--rule);border-radius:12px;background:var(--panel);display:grid;place-items:center;
+ text-align:center;padding:12px;font-size:20px;font-weight:600}
+.strike{position:absolute;left:15%;right:14%;top:58%;height:23%;display:grid;align-content:center;text-align:center;background:var(--ink);color:var(--ground);
+ border-radius:8px;font-weight:600;font-size:19px;line-height:1.15}
+.strike b{font-size:21px}.strike small{font-weight:400;font-size:13px}
+.story .big.bare .plain{border:0;background:none;color:var(--soft);font-size:16px;font-weight:400}
+.story .what{font-size:20px;font-weight:600;line-height:1.25;--c:var(--me);border-left:4px solid var(--c);padding-left:11px}
+.story .what.opp{--c:var(--opp)}
+.story li{margin-bottom:3px}
+.story .cn{white-space:normal}
+.story ul{margin:8px 0 0;padding:0 0 0 15px;list-style:none;color:var(--soft);font-size:16px}
+.reel{grid-column:1;margin-top:14px}
+.drive{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.drive .soft{margin-left:6px}
+.drive .key{margin-left:auto;white-space:nowrap;display:flex;gap:7px;align-items:center;color:var(--soft);font-size:15px}
+.drive .key svg~svg{margin-left:10px}
+.beats{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+button.beat{all:unset;box-sizing:border-box;cursor:pointer;width:46px;height:46px;border-radius:6px;border:3px solid var(--c);overflow:hidden;position:relative;
+ background:var(--panel);opacity:.55;display:grid;place-items:center;font-size:12px;font-weight:600;text-align:center;line-height:1.05;--c:var(--me)}
+button.beat.opp{--c:var(--opp)}
+button.beat[aria-current=true]{opacity:1;box-shadow:0 0 0 3px var(--ink)}
+button.beat:hover{opacity:1}
+.beat img{position:absolute;width:190%;max-width:none;left:-45%;top:-62%}
+.beat em{position:absolute;left:0;right:0;bottom:0;background:var(--c);color:#fff;font-style:normal;font-size:11px;line-height:14px}
+.beat.word{width:auto;padding:0 9px;font-size:15px}
+.arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;overflow:visible}
+.arrows path{fill:none;stroke-linecap:round}
+.arrows .edge{stroke:var(--ground);stroke-width:9;opacity:.75}
+.arrows .shaft{stroke:var(--c);stroke-width:5;stroke-dasharray:1;animation:shoot .35s ease-out}
+.arrows .back .shaft{stroke-width:3}.arrows .back .edge{stroke-width:6}
+.arrows .aim .shaft{stroke-width:3;stroke-dasharray:7 8;animation:none}
+.arrows .effect .shaft{stroke-dasharray:3 10;animation:none}
+.arrows rect{fill:var(--ground);stroke:var(--c);stroke-width:2}
+.arrows text{font:600 16px Barlow,"Segoe UI",sans-serif;fill:var(--ink)}
+.arrows .many .edge{stroke-width:5}.arrows .many .shaft{stroke-width:3}.arrows .many.effect .shaft{stroke-dasharray:2 7}
+.arrows polygon{fill:var(--c);stroke:var(--ground);stroke-width:1.5}
+@keyframes shoot{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.hurt,.healed{position:absolute;left:50%;top:44px;transform:translate(-50%,-50%);min-width:46px;padding:3px 9px;border-radius:19px;background:#b3261e;color:#fff;
+ border:2px solid #fff;font-weight:600;font-size:23px;line-height:1.2;z-index:4;white-space:nowrap}
+.healed{background:#1a7a34}
+.unit.gone .face,.unit.gone .stat,.unit.gone .name{opacity:.4}
+.hero .hurt,.hero .healed{position:static;transform:none;font-size:19px;padding:1px 9px}
+@media (max-width:860px){
+ .film{grid-template-columns:minmax(0,1fr)}
+ .story{grid-column:1;grid-row:auto;position:static;margin-top:14px;display:grid;grid-template-columns:112px minmax(0,1fr);gap:0 14px;align-items:start;order:1}
+ .story .big{width:112px;height:170px;grid-row:1/3}
+ .story .big .plain{inset:10px 6px;font-size:14px}
+ .strike{font-size:12px}.strike b{font-size:12px}.strike small{display:none}
+ .reel{order:2}
+ .arena{padding:10px 8px}
+ button.unit{width:78px}
+ .face{width:72px;height:85px}.stat{top:62px;min-width:25px;height:25px;font-size:16px}
+ button.held{flex-basis:78px;margin-left:-22px}.half.me .hand{min-height:0}
+}
+@media (prefers-reduced-motion:reduce){.arrows .shaft{animation:none}button.held{transition:none}}
+</style>
+<script>
+// Every card name on the page gets its picture: a small one beside it, the whole card on hover or focus.
+const Cards = {
+  ids: {}, art: "", find: null,
+  setup(ids, art) {
+    this.ids = ids || {}; this.art = art || "";
+    const names = Object.keys(this.ids).sort((a, b) => b.length - a.length).map(n => this.esc(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    this.find = names.length ? new RegExp("(?<![\\w'])(" + names.join("|") + ")(?![\\w])", "g") : null;
+    const tip = document.createElement("div"); tip.className = "peek"; tip.hidden = true; document.body.append(tip);
+    const show = e => {
+      const c = e.target.closest && e.target.closest(".cn"); if (!c || !this.art) return;
+      tip.innerHTML = `<img src="${this.url(c.dataset.card)}" alt="">`; tip.firstChild.onerror = hide; tip.hidden = false;
+      const r = c.getBoundingClientRect(), left = Math.min(Math.max(r.left, 8), innerWidth - 264), below = r.bottom + 392 < innerHeight;
+      tip.style.left = left + "px"; tip.style.top = (below ? r.bottom + 4 : Math.max(r.top - 392, 4)) + "px"; };
+    const hide = () => { tip.hidden = true; };
+    document.addEventListener("mouseover", e => e.target.closest(".cn") ? show(e) : hide());
+    document.addEventListener("focusin", e => e.target.closest(".cn") ? show(e) : hide());
+    addEventListener("scroll", hide, {passive: true});
+  },
+  esc: t => String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c])),
+  url(id) { return this.esc(this.art + encodeURIComponent(id)) + ".png"; },
+  one(html, id) { return `<span class="cn" data-card="${this.esc(id)}" tabindex="0">` + (this.art ? `<i><img src="${this.url(id)}" alt="" loading="lazy" onerror="this.parentNode.remove()"></i>` : "") + `${html}</span>`; },
+  name(n) { const id = this.ids[n]; return id ? this.one(this.esc(n), id) : this.esc(n); },
+  text(t) { const by = {}; for (const n in this.ids) by[this.esc(n)] = this.ids[n]; return this.find ? this.esc(t).replace(this.find, m => this.one(m, by[m])) : this.esc(t); },
+};
+
+// The match as a film: `steps` are the things that happened, each with the table right after it.
+function Film(box, steps, art, edge, first = 0) {
+  const E = t => String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+  const pic = (id, alt = "") => id && art ? `<img src="${E(art + encodeURIComponent(id))}.png" alt="${E(alt)}" onload="this.parentNode.classList.add('seen')" onerror="this.remove()">` : "";
+  let at = Math.min(Math.max(first, 0), Math.max(steps.length - 1, 0)), timer = null, look = null;
+  const HERO = {"my hero": "My hero", "enemy hero": "Their hero"};
+  const I = s => s.mine ? "I" : "They";
+  const what = s => ({start: s.mine ? "My turn begins" : "Their turn begins", end: s.mine ? "My turn ends" : "Their turn ends",
+    rewind: "The game was rewound", play: `${I(s)} played ${s.name}`, use: `${I(s)} used ${s.name}`, power: `${I(s)} used ${s.name}`,
+    attack: `${HERO[s.name] || s.name} attacked`}[s.kind])
+    + (s.target && s.targetName && !["start", "end"].includes(s.kind) ? (s.kind === "attack" ? " " : " on ") + (s.targetName === "enemy hero" ? "their hero" : s.targetName) : "");
+  const life = h => h.hp + h.armor;
+
+  const own = (name, mine) => ({"my hero": "my hero", "enemy hero": "their hero"}[name] || (mine ? "my " : "their ") + name);
+  const cap = t => t[0].toUpperCase() + t.slice(1);
+  function total(s, id, kind) { return s.hits.filter(h => h.dst === id && h.kind === kind).reduce((n, h) => n + h.n, 0); }
+
+  // "My Megafin hit their Atlasaurus for 8". One source hitting many becomes one line.
+  // An attack and a card effect are told apart, because a minion can do both with the same amount.
+  function blows(s) {
+    const by = new Map();
+    s.hits.forEach(h => { const k = [h.src, h.kind, h.attack]; if (!by.has(k + "")) by.set(k + "", []); by.get(k + "").push(h); });
+    return [...by.values()].map(list => {
+      const h = list[0], targets = new Map();
+      list.forEach(x => { const t = targets.get(x.dst) || {name: own(x.dstName, x.dstMine), n: 0}; t.n += x.n; targets.set(x.dst, t); });
+      const all = [...targets.values()], same = all.every(t => t.n === all[0].n), who = cap(own(h.srcName, h.srcMine));
+      if (h.src === h.dst) return `${cap(own(h.dstName, h.dstMine))} ${h.kind === "heal" ? "healed" : "took"} ${all[0].n}`;
+      if (h.attack) return h.back ? `${who} struck back for ${all[0].n}` : `${who} attacked ${all[0].name} for ${all[0].n}`;
+      const verb = h.kind === "heal" ? "restored" : "dealt";
+      return `Effect of ${own(h.srcName, h.srcMine)} ${verb} ` + (all.length > 3 && same ? `${all[0].n} to each of ${all.length} targets` : all.map(t => `${t.n} to ${t.name}`).join(", "));
+    });
+  }
+
+  function changes(s, before) {
+    const out = blows(s);
+    if (!before) return out;
+    for (const [k, my] of [["opp", "Their"], ["me", "My"]]) {
+      const a = before[k], b = s.state[k], was = new Map(a.board.map(m => [m.i, m])), is = new Set(b.board.map(m => m.i));
+      const names = list => { const n = {}; list.forEach(m => n[m.n] = (n[m.n] || 0) + 1); return Object.entries(n).map(([x, c]) => c > 1 ? `${x} x${c}` : x).join("; "); };
+      const gone = a.board.filter(m => !is.has(m.i)), fresh = b.board.filter(m => !was.has(m.i));
+      if (life(a.hero) !== life(b.hero)) out.push(`${my} health: ${life(a.hero)} to ${life(b.hero)}`);
+      if (gone.length) out.push(`Left ${my.toLowerCase()} board: ${names(gone)}`);
+      if (fresh.length) out.push(`New on ${my.toLowerCase()} board: ${names(fresh)}`);
+      const n = b.hand.length - a.hand.length + (s.kind === "play" && (k === "me") === s.mine ? 1 : 0);
+      if (n > 0) out.push(`${my} hand: ${n} new card${n > 1 ? "s" : ""}`);
+    }
+    return out;
+  }
+
+  const burst = (s, id) => { const d = total(s, id, "damage"), u = total(s, id, "heal");
+    return (d ? `<span class="hurt">-${d}</span>` : "") + (u && !d ? `<span class="healed">+${u}</span>` : ""); };
+
+  function unit(m, s, was, gone) {
+    const old = was && was.get(m.i), cls = [...m.f];
+    if (m.loc) cls.push("loc");
+    if (gone) cls.push("gone"); else if (was && !old) cls.push("new");
+    if (s.kind !== "start" && s.kind !== "end") { if (m.i === s.source) cls.push("acts"); if (m.i === s.target) cls.push("struck"); }
+    const tag = gone ? `<span class="tag bad">gone</span>` : was && !old ? `<span class="tag">new</span>` : "";
+    const label = `${m.n}, ${m.a} attack, ${m.h} health${m.f.length ? ", " + m.f.join(", ") : ""}${gone ? ", left the board" : ""}`;
+    return `<button class="unit ${cls.join(" ")}" data-i="${m.i}" data-id="${E(m.id)}" data-n="${E(m.n)}" aria-label="${E(label)}">${tag}<div class="face">${pic(m.id)}</div>${burst(s, m.i)}
+      ${m.loc ? "" : `<span class="stat a">${m.a}</span>`}<span class="stat h">${m.h}</span><span class="name">${E(m.n)}</span></button>`;
+  }
+
+  function side(k, s, before) {
+    const now = s.state[k], was = before && new Map(before[k].board.map(m => [m.i, m])), is = new Set(now.board.map(m => m.i));
+    // Minions that just left stay visible, faded, where they stood.
+    const row = [...now.board.map(m => [m, false])];
+    if (before) before[k].board.forEach((m, i) => { if (!is.has(m.i)) row.splice(Math.min(i, row.length), 0, [m, true]); });
+    const h = now.hero, d = before ? life(h) - life(before[k].hero) : 0, acts = !["start", "end"].includes(s.kind);
+    const rest = d + total(s, h.i, "damage") - total(s, h.i, "heal");         // armor gained, which is no healing
+    const hero = `<div class="hero ${acts && s.target === h.i ? "struck" : ""} ${acts && s.source === h.i ? "acts" : ""}"><span class="face mini">${pic(h.id)}</span><b>${k === "me" ? "Me" : "Enemy"}</b>
+      <span class="life" data-i="${h.i}" data-hero="${k}">${life(h)}</span>${burst(s, h.i)}${rest > 0 ? `<span class="delta up">+${rest}</span>` : ""}
+      <span>${h.armor ? `${h.hp} health + ${h.armor} armor` : "health"}</span><span>${now.mana} of ${now.max} mana</span>
+      ${h.atk ? `<span>${h.atk} attack</span>` : ""}${now.weapon ? `<span>${E(now.weapon.n)} ${now.weapon.a}/${now.weapon.h}</span>` : ""}
+      ${now.secrets ? `<span>${now.secrets} secret${now.secrets > 1 ? "s" : ""}</span>` : ""}${(now.quests || []).map(q => `<span>${E(q.n)} ${q.done} of ${q.of}</span>`).join("")}<span>${now.deck} in deck</span></div>`;
+    const board = `<div class="row">${row.map(([m, gone]) => unit(m, s, was, gone)).join("") || `<span class="none">No minions</span>`}</div>`;
+    const hand = k === "opp"
+      ? `<div class="hand backs" role="img" aria-label="${now.hand.length} cards in the enemy hand">${now.hand.map(t => `<i title="In hand since ${t ? "turn " + t : "the start"}">${t ? "T" + t : "T0"}</i>`).join("")}</div>`
+      : `<div class="hand">${now.hand.map(c => `<button class="held" data-id="${E(c.id)}" data-n="${E(c.n)}" aria-label="${E(c.n)}, ${c.c} mana"><span class="cost">${c.c}</span><span class="plain">${E(c.n)}</span>${pic(c.id)}</button>`).join("") || `<span class="soft">My hand is empty</span>`}</div>`;
+    return `<div class="half ${k}">${k === "opp" ? hand + hero + board : board + hero + hand}</div>`;
+  }
+
+  // Who hit whom. A card that is not on the table (a spell, a hero power) shoots from its owner's hero.
+  function arrows(s) {
+    const arena = box.querySelector(".arena"), old = arena.querySelector(".arrows"), o = arena.getBoundingClientRect();
+    if (old) old.remove();
+    const spot = (id, mine) => { const el = arena.querySelector(`[data-i="${id}"]`) || (mine === undefined ? null : arena.querySelector(`[data-hero="${mine ? "me" : "opp"}"]`));
+      if (!el) return null;
+      const hero = el.dataset.hero, r = (hero ? el : el.querySelector(".face")).getBoundingClientRect();
+      return {x: r.left - o.left + r.width / 2, y: r.top - o.top + r.height / 2, r: hero ? 24 : r.height / 2 - 6, el}; };
+    const lines = new Map();
+    s.hits.forEach(h => { if (h.src !== h.dst) lines.set(h.src + ">" + h.dst, {a: spot(h.src, h.srcMine), b: spot(h.dst), c: h.kind === "heal" ? "good" : h.srcMine ? "me" : "opp",
+      n: (lines.get(h.src + ">" + h.dst) || {n: 0}).n + h.n, word: h.kind === "heal" ? "heals" : h.attack ? "attack" : "effect",
+      cls: (h.back ? "back" : "") + (h.attack ? "" : " effect")}); });
+    if (s.target && s.source && s.source !== s.target && !lines.has(s.source + ">" + s.target) && !["start", "end"].includes(s.kind))
+      lines.set("aim", {a: spot(s.source, s.mine), b: spot(s.target), c: s.mine ? "me" : "opp", cls: "aim"});
+    const many = lines.size > 4, labels = [];         // labels go on top of all arrows
+    const label = (x, y, t) => { const w = t.length * 8.4 + 18; return `<rect x="${x - w / 2}" y="${y - 13}" width="${w}" height="26" rx="13"/><text x="${x}" y="${y + 5.5}" text-anchor="middle">${t}</text>`; };
+    const draw = [...lines.values()].filter(l => l.a && l.b && l.a.el !== l.b.el).map(({a, b, c, cls, n, word}) => {
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+      if (len < a.r + b.r + 14) { a = {...a, r: 8}; b = {...b, r: 18}; }
+      const bend = Math.min(len * .16, 46), mx = (a.x + b.x) / 2 - uy * bend, my = (a.y + b.y) / 2 + ux * bend;
+      const cut = (p, r) => { const l = Math.hypot(mx - p.x, my - p.y) || 1; return [p.x + (mx - p.x) / l * r, p.y + (my - p.y) / l * r]; };
+      const [x1, y1] = cut(a, a.r), [x2, y2] = cut(b, b.r + 12), g = Math.atan2(b.y - y2, b.x - x2), k = many || cls ? 11 : 15;
+      const at = (r, t) => `${x2 + Math.cos(g + t) * r},${y2 + Math.sin(g + t) * r}`, d = `M${x1} ${y1}Q${mx} ${my} ${x2} ${y2}`;
+      if (word && !many && !cls.includes("back") && Math.hypot(x2 - x1, y2 - y1) > 60)
+        labels.push(`<g style="--c:var(--${c})">${label((x1 + 2 * mx + x2) / 4, (y1 + 2 * my + y2) / 4, `${word} ${n}`)}</g>`);
+      return `<g class="${cls} ${many ? "many" : ""}" style="--c:var(--${c})"><path class="edge" d="${d}"/><path class="shaft" ${cls === "aim" || cls.includes("effect") ? "" : `pathLength="1"`} d="${d}"/><polygon points="${at(k, 0)} ${at(k * .75, 2.1)} ${at(k * .75, -2.1)}"/></g>`;
+    }).join("");
+    if (draw) arena.insertAdjacentHTML("beforeend", `<svg class="arrows" aria-hidden="true">${draw}${labels.join("")}</svg>`);
+  }
+
+  // Who kills whom first, if nobody answers. Counted in race.py; 9 means nothing on the table threatens it.
+  function contest(s, before) {
+    if (!s.race || !s.race[0] || !s.race[1]) return "";
+    const [mine, theirs] = s.race, moved = i => before && before.race && before.race[i] !== s.race[i];
+    const t = (n, i, who) => `<span class="${i ? "opp" : "me"} ${moved(i) ? "moved" : ""} ${n <= 3 ? "soon" : ""}">${who} <b>${n > 8 ? "no threat" : n + (n === 1 ? " turn" : " turns")}</b></span>`;
+    return `<p class="race" title="Turns to kill the hero with what is on the table, if nobody answers. Taunts are counted.">${t(mine, 0, "I kill in")}${t(theirs, 1, "They kill in")}</p>`.replace(/ kill in <b>no/g, ": <b>no");
+  }
+
+  const big = (id, name) => `<span class="plain">${E(name)}</span>${pic(id, name)}`;
+  // While a minion attacks, its card text has nothing to do with it, so the text is covered.
+  const strike = s => { if (s.kind !== "attack") return "";
+    const n = s.hits.filter(h => h.attack && !h.back && h.src === s.source).reduce((x, h) => x + h.n, 0);
+    return `<span class="strike">Attack${n ? `<b>${n} damage</b>` : ""}<small>not its card text</small></span>`; };
+  function draw() {
+    const s = steps[at], before = at ? steps[at - 1].state : null, moved = changes(s, before);
+    box.innerHTML = `<div class="arena">${side("opp", s, before)}${contest(s, before && steps[at - 1])}${side("me", s, before)}</div>
+      <div class="story"><div class="big ${s.card ? "" : "bare"}">${s.card ? big(s.card, s.name) + strike(s) : `<span class="plain">Point at a card to read it here</span>`}</div>
+      <div><p class="what ${s.mine ? "" : "opp"}">${E(what(s))}</p><ul>${moved.map(t => `<li>${Cards.text(t)}</li>`).join("")}</ul></div></div>
+      <div class="reel"><div class="drive"><button data-do="back">Back</button><button data-do="play">${timer ? "Pause" : edge ? "Play match" : "Play"}</button><button data-do="next">Next</button>
+      <span class="soft">Step ${at + 1} of ${steps.length}${edge ? ". The arrow keys work too." : ""}</span>
+      <span class="key"><svg width="34" height="8" aria-hidden="true"><path d="M2 4H32" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>attack
+      <svg width="34" height="8" aria-hidden="true"><path d="M3 4H32" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 8"/></svg>card effect</span></div>
+      <div class="beats">${steps.map((x, i) => { const w = {start: x.mine ? "My turn" : "Their turn", end: "End", rewind: "Rewind"}[x.kind];
+        return `<button class="beat ${x.mine ? "" : "opp"} ${w ? "word" : ""}" data-at="${i}" aria-current="${i === at}" aria-label="${E(what(x))}" title="${E(what(x))}">${w || (x.kind === "attack" && !x.card ? "Hero" + `<em>attack</em>` : E(x.name.slice(0, 12)) + pic(x.card) + (x.kind === "attack" ? `<em>attack</em>` : ""))}</button>`; }).join("")}</div></div>`;
+    arrows(s);
+    const stage = box.querySelector(".big"), rest = stage.innerHTML;
+    box.querySelectorAll("[data-id]").forEach(b => {
+      const show = () => { stage.className = "big"; stage.innerHTML = big(b.dataset.id, b.dataset.n); };
+      b.onmouseenter = b.onfocus = show; b.onmouseleave = b.onblur = () => { stage.className = s.card ? "big seen" : "big bare"; stage.innerHTML = rest; }; b.onclick = show;
+    });
+  }
+  // With `edge` the next turn follows by itself, so that the whole match can be watched.
+  function play() {
+    if (at === steps.length - 1 && !edge) at = 0;
+    timer = setInterval(() => { if (at < steps.length - 1) return to(at + 1, true); stop(); if (!edge || !edge(1, true)) draw(); }, 1700);
+    draw(); const b = box.querySelector('[data-do="play"]'); if (b) b.focus({preventScroll: true});
+  }
+  const stop = () => { clearInterval(timer); timer = null; };
+  function to(i, keep) {
+    if (i < 0 || i >= steps.length) { stop(); if (!keep && edge) return edge(i < 0 ? -1 : 1); return draw(); }
+    at = i; draw();
+  }
+  box.onclick = e => {
+    const b = e.target.closest("[data-do],[data-at]");
+    if (!b) return;
+    if (b.dataset.at) { stop(); to(+b.dataset.at); box.querySelector(`[data-at="${at}"]`).focus(); return; }
+    const act = b.dataset.do;
+    if (act === "play") {
+      if (timer) stop();
+      else return play();
+      draw();
+    } else { stop(); to(at + (act === "next" ? 1 : -1)); }
+    const again = box.querySelector(`[data-do="${act}"]`); if (again) again.focus();
+  };
+  if (steps.length) { draw(); let w = box.clientWidth; new ResizeObserver(() => { if (box.clientWidth !== w) { w = box.clientWidth; arrows(steps[at]); } }).observe(box); }
+  return {to, stop, play, move: d => { stop(); to(at + d); }, last: () => to(steps.length - 1)};
+}
+</script>

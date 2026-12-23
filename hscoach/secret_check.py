@@ -78,11 +78,7 @@ def _one(path):
 
 
 def run(replay_dir, data_dir=None, workers=None, progress=print):
-    files = sorted(Path(replay_dir).glob("*.hdtreplay"))
-    if data_dir:
-        files += sorted((Path(data_dir) / "saved").glob("*.zip"))
-    if not files:
-        raise FileNotFoundError(f"no replays in {replay_dir}")
+    files = sources.replay_files(replay_dir, data_dir)
     rows = []
     with ProcessPoolExecutor(workers) as pool:
         for i, found in enumerate(pool.map(_one, files, chunksize=4), 1):

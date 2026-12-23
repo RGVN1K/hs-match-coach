@@ -101,3 +101,70 @@ def test_missing_decks_are_named_with_the_cards_to_look_for():
     text = what_to_copy([met(known), met(other)], [deck])
     assert "1 of 2" in text and "Pyroblast" in text
     assert "Worth copying" not in what_to_copy([met(known)], [deck]) and what_to_copy([], [deck]) == ""
+
+
+def test_a_title_from_a_page_becomes_the_kind_of_deck(tmp_path):
+    from hscoach.decklists import archetype, is_title
+    assert archetype("Unholy N\u2019Zoth Death Knight #127 Legend \u2013 Unknown (Score: 21-15)") == "Unholy N'Zoth Death Knight"
+    assert archetype("UNHOLY N\u2019ZOTH DEATH KNIGHT #6 LEGEND \u2013 UNKNOWN (SCORE: 21-13)") == "Unholy N'Zoth Death Knight"
+    assert archetype("BBB Herald Death Knight") == "BBB Herald Death Knight" and archetype("Chef Druid") == "Chef Druid"
+    assert is_title("Blood Egg Death Knight #468 Legend") and not is_title("Hello there") and not is_title("Death Knight\nother")
+
+
+def test_the_kind_of_deck_from_the_cards_shown():
+    from datetime import datetime
+    from hscoach.decklists import archetypes
+    from hscoach.predict import PastDeck
+    make = lambda name, *cards: PastDeck("list:" + name, datetime(2026, 12, 1), "MAGE", 0, dict.fromkeys(cards, 0))
+    lists = [make("Fire Mage", "A", "B", "C", "D"), make("Fire Mage", "A", "B", "C", "E"), make("Ice Mage", "A", "X", "Y", "Z")]
+    assert archetypes(lists, "MAGE", {"B", "C"})[0][0] == "Fire Mage" and archetypes(lists, "MAGE", {"B", "C"})[0][1] > .9
+    even = dict(archetypes(lists, "MAGE", {"A"}))
+    assert abs(even["Fire Mage"] - 2 / 3) < .01                       # only the number of lists speaks
+    assert archetypes(lists, "MAGE", set()) == [] == archetypes(lists, "ROGUE", {"A"})
+    assert archetypes(lists, "MAGE", {"B", "D", "X", "Y", "Z", "E"}) == []       # a mix that no list knows
+
+
+def copied(tmp_path, *texts):
+    from hscoach.decklists import Collector
+    said = []
+    collector = Collector(tmp_path, said.append)
+    for text in texts:
+        collector.take(text)
+    return "\n".join(said), collector.file.load()
+
+
+def variant(code, swap):
+    """The same deck with `swap` cards of it left out twice over: still a readable code."""
+    from hearthstone.deckstrings import Deck
+    deck = Deck.from_deckstring(code)
+    deck.cards = deck.cards[swap:]
+    return deck.as_deckstring
+
+
+def test_the_code_alone_is_enough_when_a_list_is_similar(tmp_path):
+    from test_match import DECK
+    said, decks = copied(tmp_path, "Leyline Mage #5 Legend", DECK, variant(DECK, 2))
+    assert len(decks) == 2 and {d.name for d in decks} == {"Leyline Mage"}
+    assert "a title alone holds no cards" in said and "Named after the most similar list, 100%" in said
+
+
+def test_the_title_can_come_after_the_code(tmp_path):
+    from test_match import DECK
+    said, decks = copied(tmp_path, DECK, "Quest Mage #9 Legend \u2013 Unknown (Score: 9-5)")
+    assert "No list is like it" in said and [d.name for d in decks] == ["Quest Mage"]
+    # The next title belongs to the next code, not to the deck that has its name already.
+    said, decks = copied(tmp_path / "b", DECK, "Quest Mage", "Leyline Mage", variant(DECK, 9))
+    assert sorted(d.name for d in decks) == ["Leyline Mage", "Quest Mage"]
+
+
+def test_a_title_never_renames_a_deck_that_was_recognised(tmp_path):
+    from test_match import DECK
+    _, decks = copied(tmp_path, "Leyline Mage", DECK, variant(DECK, 2), "Quest Mage", variant(DECK, 9))
+    assert sorted(d.name for d in decks) == ["Leyline Mage", "Leyline Mage", "Quest Mage"]
+    _, decks = copied(tmp_path, "Spell Mage", variant(DECK, 2))              # but title and code again corrects it
+    assert sorted(d.name for d in decks) == ["Leyline Mage", "Quest Mage", "Spell Mage"]
+
+
+def test_a_title_alone_saves_nothing(tmp_path):
+    said, decks = copied(tmp_path, "Unholy Death Knight #6 Legend", "some other text")
+    assert decks == [] and "title" in said

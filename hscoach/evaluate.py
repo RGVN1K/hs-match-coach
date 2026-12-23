@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .cards import collectible_costs
-from .decklists import COVERED, DeckFile, as_past_decks, fit, what_to_copy
+from .decklists import COVERED, DeckFile, archetype_check, as_past_decks, fit, what_to_copy
 from .predict import UNFAMILIAR, Predictor, Timing, chance_to_appear, history, load_decks
 
 SEASON_START = datetime(2026, 1, 1)     # older matches are from a different card pool
@@ -210,7 +210,8 @@ def run(data_dir):
                 out[-1:] = [f"   {len(same)} matches since the deck lists were added: {rate(best):.1%} without them,"
                             f" {rate(more):.1%} with them, {100 * (rate(more) - rate(best)):+.1f} points"
                             f"   ({100 * lo:+.1f} to {100 * hi:+.1f})",
-                            *by_fit(decks, DeckFile(data_dir).load(), fmt, best, more), ""]
+                            *by_fit(decks, DeckFile(data_dir).load(), fmt, best, more),
+                            *archetype_check([d for d in decks if d.date >= start], lists), ""]
         saved += [dict(period=title, **r) for r in rows]
     lists = DeckFile(data_dir).load()
     if lists and "STANDARD" in cache:

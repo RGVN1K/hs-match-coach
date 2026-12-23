@@ -62,8 +62,8 @@ def same_match(a, b):
 
 def build(replay_dir, out_dir, workers=None, progress=print):
     out_dir = Path(out_dir)
+    files = sources.replay_files(replay_dir, out_dir)       # before anything is written: a wrong folder must not empty the tables
     out_dir.mkdir(parents=True, exist_ok=True)
-    files = sorted(Path(replay_dir).glob("*.hdtreplay")) + sorted((out_dir / "saved").glob("*.zip"))
     rows, seen, mull, errors, replays = [], [], [], {}, []
     with ProcessPoolExecutor(workers) as pool:
         for i, (ok, error) in enumerate(pool.map(_one, files, chunksize=4), 1):

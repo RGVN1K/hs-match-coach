@@ -122,3 +122,22 @@ def load(path):
     if (path / "Power.log").exists() or (path / "Power_old.log").exists():
         return read_session(path)
     raise FileNotFoundError(f"No match found in {path}")
+
+
+def replay_files(folder=None, data_dir=None):
+    """All saved replays: Hearthstone Deck Tracker's own folder and the matches the live view kept.
+
+    Without a folder the usual place is used. A folder that doesn't exist is an error: reading only the few matches of
+    the live view instead would look like a complete answer."""
+    import os
+    usual = Path(os.environ.get("APPDATA", "")) / "HearthstoneDeckTracker" / "Replays"
+    place = Path(folder) if folder else usual
+    if not place.is_dir():
+        hint = f' Yours seems to be "{usual}"; leave the folder out to use it.' if folder and usual.is_dir() else ""
+        raise FileNotFoundError(f"There is no folder {place}.{hint}")
+    files = sorted(place.glob("*.hdtreplay"))
+    if data_dir:
+        files += sorted((Path(data_dir) / "saved").glob("*.zip"))
+    if not files:
+        raise FileNotFoundError(f"There are no replays in {place}")
+    return files

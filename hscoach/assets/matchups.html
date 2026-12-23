@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deck against deck</title>
+{{style}}
+<style>
+.choose{display:grid;grid-template-columns:minmax(0,1fr) 68px minmax(0,1fr);gap:8px 20px;align-items:end;margin-top:28px}
+.choose label{font-weight:600;display:block}
+.choose select{font:600 19px Barlow,"Segoe UI",sans-serif;color:var(--ink);background:var(--panel);border:1.5px solid var(--rule);border-bottom:4px solid var(--c);border-radius:5px;padding:9px 10px;width:100%;margin-top:4px}
+.choose select:focus-visible{outline:2px solid var(--me);outline-offset:2px}
+.marks{color:var(--soft);font-size:16px;margin-top:8px}
+h2{margin-top:40px}
+.pts{list-style:none;margin:12px 0 0;padding:0}
+.pts li{display:grid;grid-template-columns:230px minmax(0,1fr);gap:4px 24px;padding:12px 0;border-top:1px solid var(--rule)}
+.pts b{font-weight:600}
+.pts span{max-width:74ch}
+.vs{margin-top:12px}
+.vs>div{display:grid;grid-template-columns:minmax(0,1fr) 46px 210px 46px minmax(0,1fr);gap:4px 14px;padding:11px 0;border-top:1px solid var(--rule);align-items:start}
+.vs h3{margin:0;text-align:center}
+.vs .n{font-weight:600;font-size:21px;line-height:1.15;text-align:center;font-variant-numeric:tabular-nums}
+.vs .n.more{border-bottom:4px solid var(--c)}
+.vs p{font-size:16px;color:var(--soft)}
+.vs p:first-child{text-align:right}
+.vs .cn{white-space:normal}
+@media (max-width:760px){.choose{grid-template-columns:minmax(0,1fr)}.choose button{justify-self:start}.pts li{grid-template-columns:minmax(0,1fr)}
+ .vs>div{grid-template-columns:44px minmax(0,1fr) 44px}.vs p{grid-column:1/-1;grid-row:auto}.vs p:first-child{text-align:left;order:4}.vs p:last-child{order:5;text-align:right}}
+.choose button{padding:7px 0;width:68px}
+</style>
+<main>
+ <h1>Deck against deck</h1>
+ <p class="lede">What the cards of both decks say, and how my own matches went. It names no favourite: a score made from the card texts did not predict who wins.</p>
+ <div class="choose"><div style="--c:var(--me)"><label for="mine">My deck</label><select id="mine"></select></div>
+  <button id="swap">Swap</button>
+  <div style="--c:var(--opp)"><label for="theirs">Their deck</label><select id="theirs"></select></div></div>
+ <div class="choose" style="margin-top:0;align-items:start"><p class="marks" id="m0"></p><span></span><p class="marks" id="m1"></p></div>
+ <section id="points"></section><section id="record"></section><section id="cards"></section>
+</main>
+{{board}}
+<script id="data" type="application/json">{{data}}</script>
+<script>
+const P = JSON.parse(document.getElementById("data").textContent), K = P.decks, $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+Cards.setup(P.cards, "{{art}}");
+const options = own => { const by = new Map(); K.forEach((k, i) => { const g = own && k.mine ? "My decks" : k.cls; by.has(g) || by.set(g, []); by.get(g).push(i); });
+  return [...by].sort((a, b) => (b[0] === "My decks") - (a[0] === "My decks")).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map(i => `<option value="${i}">${esc(K[i].name)}</option>`).join("")}</optgroup>`).join(""); };
+$("mine").innerHTML = options(true); $("theirs").innerHTML = options(false);
+const about = i => { const k = K[i], near = k.near.map(([j, s]) => `${esc(K[j].name)} (${Math.round(s * 100)}% the same)`);
+  return `${k.want ? esc(P.wants[k.want][0]) + ". " : ""}${k.lists} ${k.lists === 1 ? "list" : "lists"}.${k.marks.length ? ` Known by ${k.marks.map(Cards.name.bind(Cards)).join("; ")}.` : ""}${near.length ? ` Nearly the same deck: ${near.join(", ")}.` : ""}`; };
+function show() {
+  const i = +$("mine").value, j = +$("theirs").value, a = K[i], b = K[j];
+  $("m0").innerHTML = about(i); $("m1").innerHTML = about(j);
+  const pts = P.points[i][j];
+  $("points").innerHTML = `<h2>What matters for me</h2>` + (pts.length ? `<ul class="pts">${pts.map(([t, x]) => `<li><b>${esc(t)}</b><span>${esc(x)}</span></li>`).join("")}</ul>` : `<p class="soft">Nothing in the texts stands out.</p>`);
+  const rec = P.records[i][j];
+  $("record").innerHTML = `<h2>My matches so far</h2>` + (rec.length ? `<div class="scroll"><table><tr><th></th><th>Won</th><th>Length, middle value</th></tr>${rec.map(([w, won, n, t]) => `<tr><td>${esc(w.charAt(0).toUpperCase() + w.slice(1))}</td><td><b>${won} of ${n}</b></td><td>${t} turns</td></tr>`).join("")}</table></div>
+    <p class="soft" style="font-size:15px;margin-top:6px">${Math.max(...rec.map(r => r[2])) < 20 ? "Fewer than 20 matches: luck alone can explain a record like this." : "Even 20 matches leave about 20 points of luck in either direction."}</p>` : `<p class="soft">None yet. <code>coach.py race</code> reads the old replays.</p>`);
+  const row = (title, x, y, l = "", r = "") => `<div><p>${l}</p><span class="n ${x > y ? "more" : ""}" style="--c:var(--me)">${x}</span><h3>${esc(title)}</h3><span class="n ${y > x ? "more" : ""}" style="--c:var(--opp)">${y}</span><p>${r}</p></div>`;
+  const names = c => c.map(Cards.name.bind(Cards)).join("; ");
+  $("cards").innerHTML = `<h2>Side by side</h2><p class="soft">Cards per deck, the average of its lists. A line marks who has more. Conditions on a card are not checked.</p><div class="vs">`
+    + row("Starting Health", a.health, b.health) + row("Mana cost, average", a.cost, b.cost)
+    + Object.entries(P.roles).map(([r, t]) => row(t, a.rows[r].n, b.rows[r].n, names(a.rows[r].cards), names(b.rows[r].cards))).join("")
+    + row("Damage from hand, all cards", a.burn, b.burn) + row("Health and Armor, all cards", a.life, b.life) + `</div>`;
+  try { history.replaceState(null, "", `#${encodeURIComponent(a.name)}|${encodeURIComponent(b.name)}`); } catch (e) {}
+}
+const start = decodeURIComponent(location.hash.slice(1)).split("|").map(n => K.findIndex(k => k.name === n));
+$("mine").value = start[0] >= 0 ? start[0] : Math.max(K.findIndex(k => k.mine), 0);
+$("theirs").value = start[1] >= 0 ? start[1] : 0;
+$("mine").onchange = $("theirs").onchange = show;
+$("swap").onclick = () => { const v = $("mine").value; $("mine").value = $("theirs").value; $("theirs").value = v; show(); };
+show();
+</script>

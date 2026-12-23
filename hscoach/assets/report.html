@@ -76,6 +76,12 @@ ol li.quiet{color:var(--soft)}
 .num{text-align:right;font-variant-numeric:tabular-nums}
 details{margin-top:14px;border-top:1px solid var(--rule);padding-top:12px}
 summary{cursor:pointer;font-weight:600}
+.pick{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:28px}
+.pick:empty{display:none}
+.pick select{font:600 16px Barlow,"Segoe UI",sans-serif;color:var(--ink);background:var(--panel);border:1.5px solid var(--rule);border-radius:5px;padding:7px 10px;max-width:100%;min-width:0}
+.pick a{font-weight:600;color:var(--ink);text-decoration:none;border:1.5px solid var(--rule);border-radius:5px;padding:6px 14px}
+.pick a:hover{border-color:var(--ink)}
+.pick a:focus-visible,.pick select:focus-visible{outline:2px solid var(--me);outline-offset:2px}
 .looks{margin-top:36px}
 .looks ul{list-style:none;margin:12px 0 0;padding:0}
 .look{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:4px 18px;align-items:start;padding:12px 0;border-top:1px solid var(--rule)}
@@ -83,36 +89,76 @@ summary{cursor:pointer;font-weight:600}
 .look b{font-weight:600}
 .look.order b{color:var(--good)}
 .look p{max-width:78ch}
+.look.fact{grid-template-columns:230px minmax(0,1fr)}
 .look em,.here em{font-style:normal;font-weight:600}
+.look.key b{font-size:18px}
+.look.key.me button{border-color:var(--me)}
+.look.key.opp button{border-color:var(--opp)}
+.plan td,.plan th{padding-right:28px}
+.plan b{font-weight:600}
+.scale{width:100%;border-collapse:separate;border-spacing:3px}
+.scale th,.scale td{padding:4px 6px;border:0;text-align:center;white-space:nowrap}
+.scale th[scope=row]{text-align:left;font-weight:600;padding-left:0;min-width:104px;position:sticky;left:0;background:var(--ground)}
+.scale small{display:block;color:var(--soft);font-weight:400;font-size:14px;line-height:1.1}
+.scale td{background:var(--felt);border-radius:4px;min-width:46px}
+.scale td.me,.tag1.me{background:color-mix(in srgb,var(--me) 38%,var(--ground))}
+.scale td.opp,.tag1.opp{background:color-mix(in srgb,var(--opp) 38%,var(--ground))}
+.tag1{color:var(--ink);padding:1px 7px;border-radius:3px}
+.scale button{padding:1px 8px;border-color:transparent}
+.half1{display:grid;grid-template-columns:128px minmax(0,1fr) 250px;gap:4px 18px;align-items:start;padding:7px 0;border-top:1px solid var(--rule)}
+.half1.first{border-top:2px solid var(--soft)}
+.half1 button{padding:3px 10px;text-align:left;border-color:var(--me)}
+.half1.opp button{border-color:var(--opp)}
+.half1 .cn{white-space:normal}
+.half1 .out{font-size:16px}
+.half1 .crit{font-weight:600;color:var(--ground);background:var(--ink);border-radius:3px;padding:0 7px;margin-right:6px}
+.half1.now{background:var(--felt)}
+.way{margin-top:34px;padding-top:20px;border-top:2px solid var(--rule)}
 .rate{display:flex;gap:6px}
 .rate button{font-weight:400;font-size:15px}
 .rate button[aria-pressed=true]{background:var(--ink);color:var(--ground);border-color:var(--ink)}
 .send{margin-top:14px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .here{margin-top:20px;border-left:3px solid var(--rule);padding-left:14px}
 .here.order{border-color:var(--good)}
+.harm{display:grid;grid-template-columns:1fr 1fr;gap:20px 40px;margin-top:14px}
+.harm li{display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:0 10px;padding:6px 0;border-top:1px solid var(--rule)}
+.harm .bar2{grid-column:1/-1;height:9px;margin-top:4px;border-radius:0 4px 4px 0}
+.harm small{color:var(--soft);font-size:15px}
+.harm .cn{white-space:normal}
+@media (max-width:700px){.harm{grid-template-columns:minmax(0,1fr)}}
 .after{margin-top:40px}
 table{border-collapse:collapse;margin-top:10px;font-variant-numeric:tabular-nums}
 td,th{text-align:left;padding:4px 22px 4px 0;border-bottom:1px solid var(--rule);font-weight:400}
 th{font-weight:600}
 .scroll{overflow-x:auto}
 @media (max-width:760px){main{padding:28px 16px 48px}.two,.hands{grid-template-columns:1fr}.who{width:100%}.minion{width:calc(50% - 5px)}
- .look{grid-template-columns:84px minmax(0,1fr)}.rate{grid-column:2}
+ .half1{grid-template-columns:minmax(0,1fr)}
+ .look{grid-template-columns:84px minmax(0,1fr)}.look.fact{grid-template-columns:minmax(0,1fr)}.rate{grid-column:2}
  .g{grid-template-columns:minmax(0,1fr) 56px 36px 62px}.turnhead nav{margin-left:0;width:100%}.hit{font-size:16px;padding-left:5px}}
 </style>
 </head>
 <body>
 <main>
+ <nav class="pick" id="pick" aria-label="Matches"></nav>
  <h1 id="title"></h1>
  <p class="lede" id="lede"></p>
  <section class="chart" aria-label="Health at the start of each of my turns">
   <div class="legend"><span><i style="background:var(--me)"></i>My health</span><span><i style="background:var(--opp)"></i>Enemy health</span>
-   <span class="soft">Health and armor at the start of my turns. Pick a turn to open it.</span></div>
+   <span class="soft">Health and armor at the start of my turns. Pick a turn to open it. Dots mark critical moments and notes.</span></div>
   <div id="plot"></div><div class="tip" id="tip"></div>
  </section>
+ <section class="looks" id="plan"></section>
+ <section class="looks" id="facing"></section>
+ <section class="looks" id="scale"></section>
+ <section class="looks" id="crits"></section>
+ <section id="turn"></section>
  <section class="looks" id="looks"></section>
- <section id="turn" aria-live="polite"></section>
+ <section class="looks" id="all"></section>
+ <section class="looks" id="harm"></section>
  <section class="after" id="after"></section>
 </main>
+{{board}}
+<script src="matches.js"></script>
 <script id="data" type="application/json">{{data}}</script>
 <script>
 const D = JSON.parse(document.getElementById("data").textContent);
@@ -121,7 +167,10 @@ const esc = t => String(t).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":
 const won = D.result === "WON", misses = D.rounds.filter(r => r.missed);
 const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
 const notes = D.notes || [], asked = notes.find(n => n.ask) || notes[0];
-let current = misses.length ? misses[0].turn : asked ? asked.turn : D.turns;
+const link = location.hash.match(/^#t(\d+)(?:-(\d+))?$/) || [], linked = +link[1];      // opened from the rating page
+let current = D.rounds.some(r => r.turn === linked) ? linked : misses.length ? misses[0].turn : asked ? asked.turn : D.turns;
+
+const linkedStep = linked === current ? +(link[2] || 0) : asked && asked.turn === current && !misses.length ? asked.at : 0;
 
 function head() {
   const m = misses[0] && misses[0].missed;
@@ -173,22 +222,77 @@ function plot() {
 }
 
 // My verdict on each note. It stays in this browser; "Copy" gives it as text.
-const KEY = "review " + D.date, RATE = {yes: "Useful", no: "Not useful"};
+const KEY = "review 2 " + D.date, RATE = {yes: "Useful", no: "Not useful"};
 let marks = {};
 try { marks = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
-const line = n => `<b>${esc(n.title)}</b><p>${esc(n.text)}${n.ask ? ` <em>${esc(n.ask)}</em>` : ""}</p>`;
+Cards.setup(D.cards, D.art);
+const line = n => `<b>${Cards.text(n.title)}</b><p>${Cards.text(n.text)}${n.ask ? ` <em>${esc(n.ask)}</em>` : ""}</p>`;
+
+const jump = box => box.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { go(+b.dataset.go, null, +b.dataset.step); $("turn").scrollIntoView({block: "start"}); });
+const answers = i => `<div class="rate">${Object.entries(RATE).map(([k, w]) => `<button data-i="${i}" data-k="${k}" aria-pressed="${marks[i] === k}">${w}</button>`).join("")}</div>`;
+const rows = keep => notes.map((n, i) => keep(n) ? `<li class="look ${n.kind} ${n.mine ? "me" : "opp"}"><button data-go="${n.turn}" data-step="${n.at}">Turn ${n.turn}</button><div>${line(n)}</div>${answers(i)}</li>` : "").join("");
+const answered = box => box.querySelectorAll("[data-k]").forEach(b => b.onclick = () => {
+  const {i, k} = b.dataset; marks[i] = marks[i] === k ? undefined : k;
+  try { localStorage.setItem(KEY, JSON.stringify(marks)); } catch (e) {}
+  b.parentNode.querySelectorAll("button").forEach(o => o.setAttribute("aria-pressed", marks[i] === o.dataset.k)); });
+
+// What this deck wants, and whether it worked this time.
+function plan() {
+  const p = D.plan; if (!p) return;
+  const usual = p.facts.some(f => f.usual.length);
+  $("plan").innerHTML = `<h2>My plan: ${esc(p.title.charAt(0).toLowerCase() + p.title.slice(1))}</h2><p class="soft">${esc(p.aim)}</p>
+   <div class="scroll"><table class="plan"><tr><th></th><th>This match</th>${usual ? `<th>Usual when I win</th><th>Usual when I lose</th>` : ""}</tr>
+   ${p.facts.map(f => `<tr><td>${esc(f.label)}</td><td><b>${esc(f.now)}</b></td>${f.usual.map(u => `<td>${esc(u)}</td>`).join("")}</tr>`).join("")}</table></div>
+   <p class="soft" style="font-size:15px;margin-top:6px">${usual ? `Usual: the middle value of ${p.wins} wins and ${p.losses} losses with this plan.` : `With 3 wins and 3 losses on this plan, the usual numbers appear here too.`}</p>`;
+}
+
+// The two decks: what their cards say, and my record.
+function facing() {
+  const f = D.facing; if (!f) return;
+  $("facing").innerHTML = `<h2>Against ${esc(f.kind)}</h2><p class="soft">${f.want ? `This deck ${esc(f.want.charAt(0).toLowerCase() + f.want.slice(1))}. ` : ""}From the texts of ${f.lists === 1 ? "one saved list" : f.lists + " saved lists"}, not from this match.</p>
+   <ul>${f.points.map(p => `<li class="look fact"><b>${esc(p.title)}</b><p>${esc(p.text)}</p></li>`).join("")}</ul>
+   ${f.record.length ? `<p class="soft" style="margin-top:10px">Before this match: ${f.record.map(r => `${esc(r.what)} <b>${r.won} of ${r.of} won</b>`).join("; ")}.</p>` : ""}`;
+}
+
+// Three things that went with winning in my matches, at the end of every round.
+function scale() {
+  const last = new Map(); D.halves.forEach(h => last.set(h.turn, h));
+  const list = [...last.values()].map(h => { const f = p => h.mine ? p : [p[1], p[0]]; return {turn: h.turn, race: f(h.race[1]), hand: f(h.hands), board: f(h.boards)}; }).filter(r => r.race[0] && r.race[1]);
+  if (!list.length) return;
+  const n = x => x > 8 ? "&ndash;" : x, side = (d, min) => d >= min ? "me" : d <= -min ? "opp" : "";
+  const row = (name, note, cell) => `<tr><th scope="row">${name}<small>${note}</small></th>${list.map(r => { const [c, text, say] = cell(r); return `<td class="${c}" title="Turn ${r.turn}: ${say}">${text}</td>`; }).join("")}</tr>`;
+  $("scale").innerHTML = `<h2>Who was ahead</h2><p class="soft">After both turns of a round. <span class="tag1 me">Blue</span> I was ahead, <span class="tag1 opp">orange</span> they were. First number me, second them.</p>
+   <div class="scroll"><table class="scale"><tr><th></th>${list.map(r => `<th><button data-go="${r.turn}" data-step="0">${r.turn}</button></th>`).join("")}</tr>
+   ${row("Race", "turns to kill", r => { const [a, b] = r.race; return [Math.min(a, b) > 3 || a === b ? "" : a < b ? "me" : "opp", n(a) + "/" + n(b), `I kill in ${n(a)}, they kill in ${n(b)}`]; })}
+   ${row("Cards", "in hand", r => [side(r.hand[0] - r.hand[1], 2), r.hand.join("/"), `${r.hand[0]} cards in my hand, ${r.hand[1]} in theirs`])}
+   ${row("Board", "attack + health", r => [side(r.board[0] - r.board[1], 8), r.board.join("/"), `${r.board[0]} on my board, ${r.board[1]} on theirs`])}
+   ${D.plan && D.plan.row ? row("Plan", D.plan.row, r => { const v = D.plan.rounds[r.turn] || ""; return ["", esc(v), `${D.plan.row}: ${esc(v) || "nothing yet"}`]; }) : ""}</table></div>`;
+  jump($("scale"));
+}
+
+function crits() {
+  const list = rows(n => n.kind === "key");
+  $("crits").innerHTML = `<h2>What decided it</h2>` + (list ? `<p class="soft">At most three turns, the ones that moved the race the most towards the winner. Press a turn to watch it.</p><ul>${list}</ul>`
+    : `<p class="soft">No single turn decided this match.</p>`);
+  jump($("crits")); answered($("crits"));
+}
+
+// The whole match on one list, both players' turns in order.
+function all() {
+  const did = h => [h.hit > 999 ? `destroyed ${h.mine ? "their" : "my"} hero` : h.hit ? `${h.hit} damage to ${h.mine ? "their" : "my"} hero` : "", h.removed ? `removed ${plural(h.removed, "minion")}` : "", h.gained ? `gained ${h.gained} health` : "", h.board[1] - h.board[0] >= 10 ? `board ${h.board[0]} to ${h.board[1]}` : ""].filter(Boolean).join(", ");
+  const count = h => { const n = new Map(); h.cards.forEach(c => n.set(c, (n.get(c) || 0) + 1)); return [...n].map(([c, k]) => Cards.name(c) + (k > 1 ? " &times;" + k : "")).join(", "); };
+  $("all").innerHTML = `<h2>Every turn</h2><p class="soft">The whole match: what each side played and what it did. A board counts attack plus health.</p><div style="margin-top:12px">${D.halves.map((h, i) =>
+    `<div class="half1 ${h.mine ? "me" : "opp"} ${i && D.halves[i - 1].turn === h.turn ? "" : "first"}" data-turn="${h.turn}"><button data-go="${h.turn}" data-step="${h.at}">${h.turn}: ${h.mine ? "my turn" : "their turn"}</button>
+     <div>${count(h) || `<span class="soft">No card played</span>`}</div><div class="out soft">${h.critical ? `<span class="crit">Critical</span>` : ""}${did(h)}</div></div>`).join("")}</div>`;
+  jump($("all"));
+}
 
 function looks() {
   if (!notes.length) return;
-  $("looks").innerHTML = `<h2>Worth a second look</h2><p class="soft">Facts from the match, not verdicts: the program can't know the best play. Dots on the chart mark these turns. A board counts attack plus health.</p>
-   <ul>${notes.map((n, i) => `<li class="look ${n.kind}"><button data-go="${n.turn}">Turn ${n.turn}</button><div>${line(n)}</div>
-   <div class="rate">${Object.entries(RATE).map(([k, w]) => `<button data-i="${i}" data-k="${k}" aria-pressed="${marks[i] === k}">${w}</button>`).join("")}</div></li>`).join("")}</ul>
-   <div class="send"><button id="copy">Copy my answers</button><span class="soft" id="copied" role="status"></span></div>`;
-  $("looks").querySelectorAll("[data-go]").forEach(b => b.onclick = () => { go(+b.dataset.go); $("turn").scrollIntoView({block: "start"}); });
-  $("looks").querySelectorAll("[data-k]").forEach(b => b.onclick = () => {
-    const {i, k} = b.dataset; marks[i] = marks[i] === k ? undefined : k;
-    try { localStorage.setItem(KEY, JSON.stringify(marks)); } catch (e) {}
-    b.parentNode.querySelectorAll("button").forEach(o => o.setAttribute("aria-pressed", marks[i] === o.dataset.k)); });
+  const list = rows(n => n.kind !== "key");
+  $("looks").innerHTML = (list ? `<h2>Worth a second look</h2><p class="soft">Facts from the match, not verdicts: the program can't know the best play.</p><ul>${list}</ul>` : "")
+   + `<div class="send"><button id="copy">Copy my answers</button><span class="soft" id="copied" role="status"></span></div>`;
+  jump($("looks")); answered($("looks"));
   $("copy").onclick = async () => {
     const text = `${D.date} ${D.me} vs ${D.opp} ${D.result}\n` + notes.map((n, i) => `T${n.turn} ${n.kind} "${n.title}": ${RATE[marks[i]] || "no answer"}`).join("\n");
     const box = document.createElement("textarea"); box.value = text; document.body.append(box); box.select();
@@ -197,67 +301,89 @@ function looks() {
     $("copied").textContent = ok ? "Copied." : "The browser blocked copying."; };
 }
 
-const VERB = {draw: "Drew", play: "Played", use: "Used", power: "Hero power", attack: "Attacked with", rewind: "Rewind:"};
-const act = (e, c) => `<li class="${e.kind === "draw" ? "quiet" : ""}" style="--c:var(--${c})">${VERB[e.kind]} ${esc(e.card)}${e.target ? `, target ${esc(e.target)}` : ""}</li>`;
-const list = (title, ev, c) => `<h3>${title}</h3>` + (ev.length ? `<ol>${ev.map(e => act(e, c)).join("")}</ol>` : `<p class="soft" style="margin-bottom:16px">Nothing.</p>`);
-const board = (ms, c, who, hp) => `<div class="side" style="--c:var(--${c})"><div class="who">${who}<small>${hp} health</small></div>` +
-  (ms.length ? ms.map(m => `<div class="minion">${esc(m.name)}<div><span>${m.atk}</span><span>${m.hp}</span></div></div>`).join("") : `<span class="empty">No minions</span>`) + `</div>`;
-const ORIGIN = {coin: "Coin", kept: "kept", replaced: "start", created: "created", drawn: "drawn"};
-const back = h => `<div class="back" title="${h.turn ? "In hand since turn " + h.turn : "Opening hand"}">${h.turn ? "T" + h.turn : "T0"}<br><span class="soft">${ORIGIN[h.origin] || ""}</span></div>`;
+function pick() {
+  const all = window.MATCHES || [], here = decodeURIComponent(location.pathname.split("/").pop()), i = all.findIndex(m => m.file === here);
+  if (all.length < 2) return;
+  const word = {WON: "won", LOST: "lost"};
+  $("pick").innerHTML = (i < all.length - 1 && i >= 0 ? `<a href="${esc(all[i + 1].file)}">Older match</a>` : "")
+    + `<select aria-label="Pick a match">${i < 0 ? "<option>Pick a match</option>" : ""}${all.map((m, k) => `<option value="${esc(m.file)}" ${k === i ? "selected" : ""}>${m.date}: ${esc(m.me)} vs ${esc(m.opp)}, ${word[m.result] || "drew"} in ${plural(m.turns, "turn")}</option>`).join("")}</select>`
+    + (i > 0 ? `<a href="${esc(all[i - 1].file)}">Newer match</a>` : "") + `<span class="soft">${plural(all.length, "match").replace("matchs", "matches")}</span>`;
+  $("pick").querySelector("select").onchange = e => { if (e.target.value) location.href = e.target.value; };
+}
+
+// All damage each hero took in the match, by the card that dealt it.
+function harm() {
+  const {me, opp} = D.damage, sum = l => l.reduce((n, e) => n + e.n, 0), top = Math.max(1, ...me.map(e => e.n), ...opp.map(e => e.n));
+  if (!me.length && !opp.length) return;
+  const who = (e, mine) => (e.name === "my hero" || e.name === "enemy hero") ? (e.name === "my hero" ? "My hero's attacks" : "Their hero's attacks") : Cards.name(e.name) + (e.mine === mine ? ` <small>(${mine ? "my own" : "their own"})</small>` : "");
+  const col = (list, title, c, mine) => { const show = list.slice(0, 6), rest = list.slice(6);
+    return `<div><h3>${title}: ${sum(list)}</h3><ul>${show.map(e => `<li><span>${who(e, mine)} <small>${e.times > 1 ? e.times + " hits, " : ""}turn ${e.turns.join(", ")}</small></span><b class="num">${e.n}</b><div class="bar2" style="width:${100 * e.n / top}%;background:var(--${c})"></div></li>`).join("")}
+     ${rest.length ? `<li><small>${plural(rest.length, "other source")}</small><b class="num">${sum(rest)}</b></li>` : ""}</ul></div>`; };
+  $("harm").innerHTML = `<h2>Where the health went</h2><p class="soft">Damage to each hero over the whole match, Armor included. Turns are counted per player.</p>
+   <div class="harm">${col(me, "Damage I took", "opp", true)}${col(opp, "Damage they took", "me", false)}</div>`;
+}
 
 function missed(m) {
   const scale = Math.max(m.damage, m.health);
   return `<div class="missed"><h3>&#9660; Missed lethal: ${m.damage} damage against ${m.health} health</h3>
-   <p>${m.before.length ? `First: ${m.before.map(esc).join(", then ")}. ` : ""}Everything below goes to the enemy hero. In the match, the enemy was left at ${m.left}.${m.secrets ? ` There was ${plural(m.secrets, "enemy secret")} in play, which could have stopped it.` : ""}</p>
+   <p>${m.before.length ? `First: ${m.before.map(x => Cards.text(x)).join(", then ")}. ` : ""}Everything below goes to the enemy hero. In the match, the enemy was left at ${m.left}.${m.secrets ? ` There was ${plural(m.secrets, "enemy secret")} in play, which could have stopped it.` : ""}</p>
    <div class="bar">${m.hits.map(h => `<div class="hit" style="flex:${h.damage} 0 0" title="${esc(h.name)}: ${h.damage}">${h.damage}</div>`).join("")}
     <div class="line" style="left:calc(${100 * m.health / scale}% - 2px)"><span>Enemy health ${m.health}</span></div></div>
-   <ul class="hits">${m.hits.map(h => `<li>${esc(h.name[0].toUpperCase() + h.name.slice(1))}<b>${h.damage}</b></li>`).join("")}</ul></div>`;
+   <ul class="hits">${m.hits.map(h => `<li><span>${D.cards[h.name] ? Cards.name(h.name) : esc(h.name[0].toUpperCase() + h.name.slice(1))}</span><b>${h.damage}</b></li>`).join("")}</ul></div>`;
 }
 
-function turn() {
+let reel = null;
+function turn(step) {
+  if (reel) reel.stop();
   const r = D.rounds[current - 1], has = r.myHealth !== undefined;
   let h = `<div class="turnhead"><h2>Turn ${r.turn}</h2>${has ? `<span class="soft">${r.mana} mana, ${r.myDeck} cards left in my deck, ${r.oppDeck} in theirs</span>` : ""}
    <nav><button id="prev" ${current === 1 ? "disabled" : ""}>Previous turn</button><button id="next" ${current === D.turns ? "disabled" : ""}>Next turn</button></nav></div>`;
   if (r.missed) h += missed(r.missed);
   notes.filter(n => n.turn === r.turn).forEach(n => h += `<div class="here ${n.kind}">${line(n)}</div>`);
-  if (has) {
-    h += `<div class="table">${board(r.oppBoard, "opp", "Enemy", r.oppHealth)}${board(r.myBoard, "me", "Me", r.myHealth)}</div>
-     <div class="hands"><div><h3>My hand</h3><div class="cards">${r.hand.map(c => `<span class="card"><b>${c.cost}</b>${esc(c.name)}</span>`).join("") || `<span class="soft">Empty</span>`}</div></div>
-     <div><h3>Enemy hand, by the turn each card arrived</h3><div class="cards">${r.oppHand.map(back).join("") || `<span class="soft">Empty</span>`}</div></div></div>`;
-  } else h += `<p class="soft" style="margin-top:16px">The match ended before my turn started.</p>`;
-  const mine = list("What I did", r.mine, "me"), theirs = list("What the enemy did", r.theirs, "opp");
-  h += `<div class="two"><div>${D.first ? mine + theirs : theirs + mine}</div><div>`;
+  h += r.film.length ? `<div class="film" id="film"></div>` : `<p class="soft" style="margin-top:16px">The match ended before my turn started.</p>`;
+  const ways = notes.filter(n => n.turn === r.turn && n.line && n.line.length);
+  ways.forEach((n, i) => h += `<div class="way"><h3>What the better trade looks like</h3><p class="soft">Press Play to see the attacks and the board they leave.</p><div class="film" id="way${i}"></div></div>`);
+  h += `<div class="two"><div>`;
+  if (r.kinds && r.kinds.length) h += `<p style="margin-bottom:16px">Their deck looks like ${r.kinds.map((k, i) => `${i ? "" : "<b>"}${esc(k.name)}${i ? "" : "</b>"} (${Math.round(k.chance * 100)}%)`).join(" or ")}.${r.plan ? ` What it wants: <b>${esc(r.plan.name.charAt(0).toLowerCase() + r.plan.name.slice(1))}</b> (${Math.round(r.plan.chance * 100)}%).` : ""}</p>`;
   if (r.guesses && r.guesses.length) h += `<h3>Best guesses for the enemy's next turn</h3>
-    ${r.unfamiliar ? `<p class="warn">This deck looks like none I have met. Don't trust these guesses.</p>` : ""}    ${r.guesses.map(g => `<div class="g"><span>${esc(g.name)}</span><span class="track"><div class="fill" style="width:${Math.min(g.chance * 500, 100)}%"></div></span><span class="num">${Math.round(g.chance * 100)}%</span>${g.came ? `<em>turn ${g.came}</em>` : "<span></span>"}</div>`).join("")}
+    ${r.unfamiliar ? `<p class="warn">This deck looks like none I have met. Don't trust these guesses.</p>` : ""}    ${r.guesses.map(g => `<div class="g"><span>${Cards.name(g.name)}</span><span class="track"><div class="fill" style="width:${Math.min(g.chance * 500, 100)}%"></div></span><span class="num">${Math.round(g.chance * 100)}%</span>${g.came ? `<em>turn ${g.came}</em>` : "<span></span>"}</div>`).join("")}
     <p class="soft" style="margin-top:8px;font-size:15px">Chance that the card is shown next turn, from older matches only. Green: the turn it really came. A full bar means 20%: which card comes also depends on what they draw.</p>`;
-  if (r.deckLeft && r.deckLeft.length) h += `<details><summary>Cards left in my deck</summary><div class="cards" style="margin-top:10px">${r.deckLeft.map(c => `<span class="card" style="padding-left:9px">${esc(c.name)}${c.count > 1 ? " &times;" + c.count : ""}</span>`).join("")}</div></details>`;
+  h += `</div><div>`;
+  if (r.deckLeft && r.deckLeft.length) h += `<details><summary>Cards left in my deck</summary><div class="cards" style="margin-top:10px">${r.deckLeft.map(c => `<span class="card" style="padding-left:9px">${Cards.name(c.name)}${c.count > 1 ? " &times;" + c.count : ""}</span>`).join("")}</div></details>`;
   $("turn").innerHTML = h + "</div></div>";
+  reel = r.film.length ? Film($("film"), r.film, D.art, (d, playing) => {
+    if (current + d < 1 || current + d > D.turns) return false;
+    go(current + d); if (reel && playing) reel.play(); else if (reel && d < 0) reel.last();
+    return true; }, step) : null;
+  ways.forEach((n, i) => Film($("way" + i), n.line, D.art));
   $("prev").onclick = () => go(current - 1, "prev"); $("next").onclick = () => go(current + 1, "next");
 }
 
 function after() {
   const pick = (mine, kept) => D.mulligan.filter(c => c.mine === mine && c.kept === kept);
-  const names = a => a.map(c => c.name ? esc(c.name) : "a card never shown").join(", ") || "nothing";
+  const names = a => a.map(c => c.name ? Cards.name(c.name) : "a card never shown").join(", ") || "nothing";
   let h = "";
   if (D.mulligan.length) h += `<details><summary>Opening hands</summary><p style="margin-top:8px">I kept ${names(pick(true, true))} and replaced ${names(pick(true, false))}.<br>The enemy kept ${names(pick(false, true))} and replaced ${plural(pick(false, false).length, "card")}.</p></details>`;
   h += `<details><summary>Enemy deck: ${plural(D.seen.length, "card")} seen</summary><div class="scroll"><table><tr><th>Card</th><th>Shown on turn</th><th>In hand since</th></tr>
-    ${D.seen.map(c => `<tr><td>${esc(c.name)}</td><td>${c.turn}</td><td>${c.drawn === null ? "never in hand" : c.drawn ? "turn " + c.drawn : "opening hand"}</td></tr>`).join("")}</table></div></details>`;
+    ${D.seen.map(c => `<tr><td>${Cards.name(c.name)}</td><td>${c.turn}</td><td>${c.drawn === null ? "never in hand" : c.drawn ? "turn " + c.drawn : "opening hand"}</td></tr>`).join("")}</table></div></details>`;
   h += `<details><summary>Health as a table</summary><div class="scroll"><table><tr><th>Turn</th><th>Me</th><th>Enemy</th><th>Missed lethal</th></tr>
     ${D.rounds.filter(r => r.myHealth !== undefined).map(r => `<tr><td>${r.turn}</td><td>${r.myHealth}</td><td>${r.oppHealth}</td><td>${r.missed ? r.missed.damage + " damage" : ""}</td></tr>`).join("")}
     <tr><td>End</td><td>${D.final[0]}</td><td>${D.final[1]}</td><td></td></tr></table></div></details>`;
   $("after").innerHTML = h;
 }
 
-function go(t, focus) {
-  current = Math.min(Math.max(t, 1), D.turns); plot(); turn();
+function go(t, focus, step = 0) {
+  current = Math.min(Math.max(t, 1), D.turns); plot(); turn(step);
+  document.querySelectorAll(".half1").forEach(e => e.classList.toggle("now", +e.dataset.turn === current));
   const b = focus && $(focus); if (b && !b.disabled) b.focus();
 }
 document.addEventListener("keydown", e => {
-  if (e.target.closest("summary, input")) return;
-  if (e.key === "ArrowLeft") go(current - 1); if (e.key === "ArrowRight") go(current + 1);
+  if (e.target.closest("summary, input, select")) return;
+  if (e.key === "ArrowLeft" && reel) reel.move(-1); if (e.key === "ArrowRight" && reel) reel.move(1);
 });
 let wait; addEventListener("resize", () => { clearTimeout(wait); wait = setTimeout(plot, 80); });
-head(); after(); looks(); go(current); document.fonts && document.fonts.ready.then(plot);
+head(); after(); pick(); plan(); facing(); scale(); crits(); looks(); all(); harm(); go(current, null, linkedStep);
+if (linked === current) $("turn").scrollIntoView({block: "start"}); document.fonts && document.fonts.ready.then(plot);
 </script>
 </body>
 </html>

@@ -14,8 +14,9 @@ from hslog import LogParser
 from hslog.export import FriendlyPlayerExporter
 from hslog.packets import Block, ChangeEntity, FullEntity, ShowEntity
 
-from . import attention, cards, counters, draws, effects, modes, secrets
+from . import answers, attention, cards, counters, draws, effects, kinds, modes, secrets
 from .match import _Recorder
+from .race import race
 from .sources import _NEW_GAME, _line_time, read_decks_log
 
 log = logging.getLogger("hscoach.live")
@@ -126,10 +127,14 @@ class LiveRecorder(_Recorder):
             (self.me if mine else self.opp).tags, plays, [n for m, n in self.died if m == mine],
             frozenset(known), sum(e.kind == "attack" and e.mine == mine for e in self.events), hand,
             {**self.facts[mine], "hero attacks": sum(e.kind == "attack" and e.card == ("my hero" if mine else "enemy hero")
-                                                     for e in self.events)}))
+                                                     for e in self.events)},
+            self._quests(self.me if mine else self.opp)))
 
     def _mana_spent(self, mine):
         return (self.me if mine else self.opp).tags.get(GameTag.NUM_RESOURCES_SPENT_THIS_GAME, 0)
+
+    def _table(self):
+        return {}                # the film of the match is made afterwards, not while playing
 
     def handle_options(self, packet):
         self.secrets.settle()    # I may act again, so everything is over. No play advice here.
@@ -383,7 +388,7 @@ class LiveMatch:
             theirs = sum(1 for e in r.opp.in_zone(Zone.PLAY) if e.type == CardType.MINION)
             clear = (attention.clear_chance(clear[0], r.enemy_turns_done() + 1, len(mine), theirs),
                      clear[1], len(mine) - theirs)
-        return dict(clear=clear,
+        return dict(clear=clear, race=race(_Recorder._table(r)),
                     damage=attention.damage(board, health, chances, mana, power=power),
                     secrets=r.secrets.report(self.format, chances),
                     decks=attention.decks(sum(1 for _ in r.me.in_zone(Zone.DECK)),
@@ -407,7 +412,7 @@ class LiveMatch:
                    added=added, enemy_class=cards.hero_class(r.opp.starting_hero.initial_card_id),
                    enemy_hand=r.enemy_hand(), enemy_deck=sum(1 for _ in r.opp.in_zone(Zone.DECK)),
                    enemy_played=r.played(False), my_played=r.played(True),
-                   enemy_totals=r.totals(False), my_totals=r.totals(True), guesses=[], unfamiliar=False, closest=None, attention=None,
+                   enemy_totals=r.totals(False), my_totals=r.totals(True), guesses=[], unfamiliar=False, closest=None, kinds=[], tells=[], wants=[], attention=None,
                    copied=r.copied_from_me())
         out["added_by"] = r.added_to_my_deck() if added > 0 else {}
         left_now = {c["name"]: c["count"] for c in deck}
@@ -430,7 +435,10 @@ class LiveMatch:
                                        self.format, r.enemy_turns_done())
                 best = {**dict(out["guesses"]), **extra}
                 out["guesses"] = sorted(best.items(), key=lambda x: (-x[1], x[0]))[:6]
-            out["attention"] = self.attention(guesser)
+            out["attention"] = dict(self.attention(guesser), answers=answers.chance_to_draw(deck))
+            out["kinds"] = guesser.kinds(self.format, out["enemy_class"], seen)
+            out["tells"] = guesser.tells(self.format, out["enemy_class"], out["kinds"], seen)
+            out["wants"] = kinds.plan_chances(out["kinds"], guesser.plans)
             out["closest"] = guesser.closest_list(self.format, out["enemy_class"], seen & set(guesser.costs))
         return out
 
@@ -451,7 +459,7 @@ class Guesser:
         from .decklists import DeckFile, as_past_decks
         from .predict import Timing, load_decks
         data_dir, self._last = self.data_dir, (None, ([], False))
-        self.lists = DeckFile(data_dir).load()
+        self.lists, self.plans = DeckFile(data_dir).load(), kinds.load_plans(data_dir)
         if not (Path(data_dir) / "matches.csv").exists():
             return
         starts = {fmt: start for _, fmt, start, _, _ in PERIODS}
@@ -462,6 +470,23 @@ class Guesser:
     @property
     def now(self):
         return self.fixed or datetime.now()
+
+    def kinds(self, fmt, enemy_class, seen):
+        """What kind of deck they play: [(name, chance)], see decklists.archetypes."""
+        from .decklists import archetypes
+        if fmt not in self.formats:
+            return []
+        return archetypes(self.formats[fmt][2], enemy_class, seen)
+
+    def tells(self, fmt, enemy_class, found, seen):
+        """[(kind, cards not shown yet that would mean it is that one)] for the two most likely kinds."""
+        if len(found) < 2 or found[1][1] < .1:
+            return []
+        lists = [d for d in self.formats[fmt][2] if d.opp_class == enemy_class]
+        of = lambda name: [d.first_seen for d in lists if d.match_id == "list:" + name]
+        two = [name for name, _ in found[:2]]
+        cards_ = kinds.tells(of(two[0]), of(two[1]), [d.first_seen for d in lists], most=6)
+        return [(name, [c for c in some if c not in seen][:3]) for name, some in zip(two, cards_)]
 
     def closest_list(self, fmt, enemy_class, seen):
         """{name, hits, seen, rest} for the known deck list that fits best, or None."""

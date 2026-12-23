@@ -32,6 +32,7 @@ def _hand_card(h):
 class Guess:
     cards: list            # [(card, chance it is shown next turn, turn it really came or None)]
     unfamiliar: bool       # True: no past deck fits, so don't trust the list
+    kinds: tuple = ()      # [(kind of deck, chance)] from the copied lists
 
 
 def guess_by_turn(match, decks, top=6, lists=()):
@@ -41,6 +42,7 @@ def guess_by_turn(match, decks, top=6, lists=()):
     """
     from datetime import datetime
     from .cards import card_name, collectible_costs
+    from .decklists import archetypes
     from .evaluate import MIN_HISTORY, SEASON_START
     from .predict import UNFAMILIAR, Predictor, Timing, chance_to_appear, history
     now = datetime.strptime(match.date, "%Y-%m-%d %H:%M")
@@ -61,7 +63,7 @@ def guess_by_turn(match, decks, top=6, lists=()):
                   for c, p in model.predict(past, seen, now).items() if c in costs}
         best = sorted(chance, key=lambda c: (-chance[c], c))[:top]
         out[s.turn] = Guess([(c, chance[c], first.get(c)) for c in best],
-                            model.unfamiliar(past, seen, now) > UNFAMILIAR)
+                            model.unfamiliar(past, seen, now) > UNFAMILIAR, archetypes(lists, match.opp_class, seen))
     return out
 
 

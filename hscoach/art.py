@@ -5,12 +5,15 @@ for free use. The pictures belong to Blizzard: they are downloaded once into dat
 never published, and HearthstoneJSON asks for exactly that instead of loading them every time.
 
 This is the only part of the program that goes online. --no-art turns it off. Downloads happen
-one at a time in the background, so a slow connection never holds up the panels.
+a few at a time in the background, so a slow connection never holds up the panels.
 """
 import queue
 import threading
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from . import cards
 
 ADDRESS = {
     "tile": "https://art.hearthstonejson.com/v1/tiles/{}.png",                 # the strip behind a name
@@ -64,11 +67,13 @@ class Art:
                 return None
         return self.loaded[key]
 
-    def download(self, kind, card_id):
-        """One picture into the folder. False if it could not be had (not tried again this run)."""
+    def download(self, kind, card_id, source=None):
+        """One picture into the folder. False if it could not be had (not tried again this run).
+
+        `source`: take the picture of this id, for a card that has none under its own."""
         path = self.file(kind, card_id)
         try:
-            data = self.fetch(ADDRESS[kind].format(card_id))
+            data = self.fetch(ADDRESS[kind].format(source or card_id))
             path.parent.mkdir(parents=True, exist_ok=True)
             part = path.with_suffix(".part")
             part.write_bytes(data)
@@ -77,6 +82,29 @@ class Art:
         except Exception:
             self.failed.add((kind, card_id))
             return False
+
+    def _bring(self, kind, card_id):
+        """The card itself, or else another version of it: reprints and tokens share their picture."""
+        return self.download(kind, card_id) or any(self.download(kind, card_id, v) for v in cards.versions(card_id)[:6])
+
+    def missing(self, kind, card_ids):
+        return [c for c in sorted(card_ids) if not self.file(kind, c).exists()]
+
+    def fetch_all(self, kind, card_ids, progress=None, again=False):
+        """Bring the missing pictures, a few at a time. Returns the ids that have none anywhere.
+
+        Those are noted in a file and not asked for again, unless `again`."""
+        note = self.folder / f"no_{kind}.txt"
+        known = set(note.read_text(encoding="utf-8").split()) if note.exists() and not again else set()
+        missing = [c for c in self.missing(kind, card_ids) if c not in known]
+        if missing and progress:
+            progress(f"Downloading {len(missing)} card pictures (once, into {self.folder})...")
+        with ThreadPoolExecutor(4) as pool:
+            came = list(pool.map(lambda c: self._bring(kind, c), missing))
+        if any(came):                   # when nothing at all came, we are offline: note nothing
+            known |= {c for c, ok in zip(missing, came) if not ok}
+            note.write_text("\n".join(sorted(known)), encoding="utf-8")
+        return self.missing(kind, card_ids)
 
     def _work(self):
         while True:

@@ -2,11 +2,14 @@
 
 python coach.py report  <replay file | session folder> [--game N] [--save FILE | --html FILE]
 python coach.py review  [--game N]                      the last match (N = 2: the one before) in the browser
-python coach.py dataset <HDT Replays folder> [--out data]
+python coach.py review  --rate                          notes from many matches on one page, to rate them
+python coach.py art                                    the pictures of all cards in my matches and deck lists
+python coach.py dataset [HDT Replays folder] [--out data]
 python coach.py evaluate [--data data]
-python coach.py lethal  <HDT Replays folder> [--out data]
+python coach.py lethal  [HDT Replays folder] [--out data]
 python coach.py turns   <HDT Replays folder> [--out data]
-python coach.py secrets <HDT Replays folder> [--out data]
+python coach.py secrets [HDT Replays folder] [--out data]
+python coach.py race    [HDT Replays folder] [--out data]     who kills whom first, asked to all matches
 python coach.py live    [Hearthstone Logs folder]        panels above the running game
 """
 import argparse
@@ -57,6 +60,19 @@ def live(args):
         pass
 
 
+def pictures_for(data_dir, ids, again=False):
+    """Bring the card pictures a page needs and say honestly which ones don't exist."""
+    from hscoach.art import Art
+    from hscoach.cards import card_name
+    left = Art(Path(data_dir) / "art", background=False).fetch_all("card", ids, print, again)
+    if left:
+        names = sorted({card_name(c) for c in left})
+        print(f"{len(ids) - len(left)} of {len(ids)} card pictures are here. Shown by name only: "
+              + ", ".join(names[:15]) + (f" and {len(names) - 15} more" if len(names) > 15 else ""))
+    else:
+        print(f"All {len(ids)} card pictures are here.")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Post-match Hearthstone analysis")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -72,6 +88,9 @@ def main():
     w.add_argument("path", nargs="?", help="a replay file; left out: the matches saved in data/")
     w.add_argument("--game", type=int, default=1, help="1 = the last saved match, 2 = the one before, ...")
     w.add_argument("--data", default="data")
+    w.add_argument("--last", type=int, default=20, help="how many matches to pick from on the page (default 20)")
+    w.add_argument("--rate", action="store_true", help="one page with notes from many matches, to say which ones help")
+    w.add_argument("--no-art", action="store_true", help="no card pictures, never go online")
     w.add_argument("--no-open", action="store_true", help="only write the page")
     v = sub.add_parser("live", help="show the live panels above the game")
     v.add_argument("path", nargs="?", help="the game's Logs folder; remembered after the first time")
@@ -84,33 +103,77 @@ def main():
     c = sub.add_parser("decks", help="collect deck codes: copy them while this runs")
     c.add_argument("--data", default="data")
     c.add_argument("--list", action="store_true", help="only show what is there")
+    c.add_argument("--test", action="store_true", help="how reliably each kind of deck is recognised, and where more lists help")
+    c.add_argument("--plans", action="store_true", help="a page that asks what each kind of deck wants")
+    c.add_argument("--matchups", action="store_true", help="a page that puts any two decks next to each other")
     k = sub.add_parser("lethal", help="find missed lethals in all saved replays")
-    k.add_argument("path")
+    k.add_argument("path", nargs="?", help="left out: the usual folder of Hearthstone Deck Tracker")
     k.add_argument("--out", default="data")
     k.add_argument("--workers", type=int)
     e = sub.add_parser("evaluate", help="measure how good the deck guesses are")
     e.add_argument("--data", default="data")
     d = sub.add_parser("dataset", help="build CSV files from all saved replays")
-    d.add_argument("path")
+    d.add_argument("path", nargs="?", help="left out: the usual folder of Hearthstone Deck Tracker")
     d.add_argument("--out", default="data")
     d.add_argument("--workers", type=int)
     t = sub.add_parser("turns", help="one row per enemy turn of all replays, and what they teach")
     t.add_argument("path", nargs="?", help="leave out to only repeat the questions on the last table")
     t.add_argument("--out", default="data")
     t.add_argument("--workers", type=int)
+    a = sub.add_parser("art", help="download the pictures of every card in the saved matches and deck lists")
+    a.add_argument("--data", default="data")
     x = sub.add_parser("secrets", help="check the secret elimination on all saved replays")
-    x.add_argument("path")
+    x.add_argument("path", nargs="?", help="left out: the usual folder of Hearthstone Deck Tracker")
     x.add_argument("--out", default="data")
     x.add_argument("--workers", type=int)
+    y = sub.add_parser("race", help="does it matter who kills whom first? asked to all saved replays")
+    y.add_argument("path", nargs="?", help="left out: the usual folder of Hearthstone Deck Tracker")
+    y.add_argument("--out", default="data")
+    y.add_argument("--workers", type=int)
     args = ap.parse_args()
 
     if args.cmd == "live":
         return live(args)
 
+    if args.cmd == "decks" and args.test:
+        from hscoach import kinds
+        print(kinds.report(decklists.DeckFile(args.data).load(), kinds.load_plans(args.data)))
+        return
+
+    if args.cmd == "decks" and args.matchups:
+        from hscoach import matchup
+        import webbrowser
+        path, n, ids = matchup.save_page(args.data, decklists.DeckFile(args.data).load())
+        pictures_for(args.data, ids)
+        print(f"{n} kinds of deck: {path}")
+        webbrowser.open(path.resolve().as_uri())
+        return
+
+    if args.cmd == "decks" and args.plans:
+        from hscoach import kinds
+        import webbrowser
+        path, n, ids = kinds.save_plan_page(args.data, decklists.DeckFile(args.data).load())
+        pictures_for(args.data, ids)
+        print(f"{n} kinds of deck: {path}")
+        webbrowser.open(path.resolve().as_uri())
+        print("Pick the plans, press \"Copy my answers\" while this runs, and they are saved here. Ctrl+C when done.", flush=True)
+
+        def take(text):
+            found = kinds.read_plans(text)
+            if found:
+                print(f"  saved    {len(found)} plans, {len(kinds.save_plans(args.data, found))} in all", flush=True)
+        try:
+            decklists.watch(args.data, take=take)
+        except KeyboardInterrupt:
+            pass
+        return
+
     if args.cmd == "decks":
         print(decklists.overview(args.data))
         if not args.list:
-            print("\nNow copy deck codes, one after another. Each one is added by itself. Ctrl+C when done.")
+            print("\nNow copy deck codes, one after another. Each one is added by itself. Ctrl+C when done.\n"
+                  "The code is enough: it holds all cards, and the name comes from the most similar list.\n"
+                  "When no list is similar I say so. Then copy the title of the deck as well.")
             try:
                 decklists.watch(args.data, lambda text: print(text, flush=True))
             except KeyboardInterrupt:
@@ -121,17 +184,76 @@ def main():
         print(scan.run(args.path, args.out, args.workers))
         return
 
+    if args.cmd == "race":
+        from hscoach import race_study
+        text = race_study.run(args.path, args.out, args.workers)
+        if Path(args.out).exists():
+            (Path(args.out) / "race_report.txt").write_text(text, encoding="utf-8")
+        print(text)
+        return
+
+    if args.cmd == "art":
+        from hscoach.cards import _by_name
+        from hscoach.visual import card_ids
+        ids = set()
+        for file in sorted((Path(args.data) / "saved").glob("*.zip")):
+            try:
+                ids |= card_ids(parse(sources.read_replay(file)))
+            except (MatchError, OSError, KeyError):
+                continue
+        names = {c for d in decklists.DeckFile(args.data).load() for c in d.cards}
+        ids |= {_by_name()[n].card_id for n in names if n in _by_name()}
+        pictures_for(args.data, ids, again=True)
+        return
+
     if args.cmd == "review":
-        from hscoach.visual import save_review
+        from hscoach.visual import card_ids, have_review, knowledge, review_list, save_rating_page, save_review
         import webbrowser
         saved = sorted((Path(args.data) / "saved").glob("*.zip"))
+        if args.rate:
+            def newest():
+                for file in reversed(saved):
+                    try:
+                        m = parse(sources.read_replay(file))
+                    except (MatchError, OSError, KeyError):
+                        continue
+                    if m.game_type == "RANKED":
+                        yield m
+            print("Reading the saved matches...", flush=True)
+            page, n, pictures = save_rating_page(newest(), args.data)
+            if not n:
+                sys.exit(f"No notes yet: {len(saved)} saved matches in {args.data}/saved.")
+            if not args.no_art:
+                pictures_for(args.data, pictures)
+            print(f"{n} notes to rate: {page}")
+            if not args.no_open:
+                webbrowser.open(page.resolve().as_uri())
+            return
         if not args.path and not 1 <= args.game <= len(saved):
             sys.exit(f"{len(saved)} saved matches in {args.data}/saved. Give a replay file, or play one with `live` on.")
-        try:
-            page = save_review(parse(sources.read_replay(args.path or saved[-args.game])), args.data)
-        except (MatchError, OSError, KeyError) as e:
-            sys.exit(f"Could not read that match: {e}")
-        print(f"Saved to {page}")
+        # The asked match and the last ones, so that the page can lead from one to the next.
+        files = [Path(args.path)] if args.path else [saved[-args.game]]
+        files += [f for f in reversed(saved[-args.last:]) if f not in files]
+        page, ids = None, set()
+        todo = [f for f in files if not have_review(args.data, f.name)]
+        if len(todo) > 1:
+            print(f"Making {len(todo)} match pages (only the first time and after an update)...", flush=True)
+        for f in files:
+            done = have_review(args.data, f.name)
+            if not done:
+                try:
+                    match = parse(sources.read_replay(f))
+                    done = save_review(match, args.data, f.name)
+                    ids |= card_ids(match, knowledge(match, args.data)[0])
+                except (MatchError, OSError, KeyError) as e:
+                    if f is files[0]:
+                        sys.exit(f"Could not read that match: {e}")
+                    print(f"  left out {f.name}: {e}")
+                    continue
+            page = page or done
+        if ids and not args.no_art:
+            pictures_for(args.data, ids)
+        print(f"Saved to {page}. {len(review_list(args.data))} matches to pick from at the top of the page.")
         if not args.no_open:
             webbrowser.open(page.resolve().as_uri())
         return
@@ -206,4 +328,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except FileNotFoundError as problem:        # a wrong folder: one clear line instead of a page of code
+        sys.exit(str(problem))

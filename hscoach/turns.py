@@ -51,9 +51,7 @@ def _one(path):
 
 def build(replay_dir, out_dir, workers=None, progress=print):
     out_dir = Path(out_dir)
-    files = sorted(Path(replay_dir).glob("*.hdtreplay")) + sorted((out_dir / "saved").glob("*.zip"))
-    if not files:
-        raise FileNotFoundError(f"no replays in {replay_dir}")
+    files = sources.replay_files(replay_dir, out_dir)
     # A match saved by both programs has two ids. Use the one that is in matches.csv, or the
     # predictor would not find its cards.
     known = {r[0] for r in _read(out_dir / "matches.csv")} if (out_dir / "matches.csv").exists() else set()

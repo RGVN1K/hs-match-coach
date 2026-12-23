@@ -26,7 +26,7 @@ def _one(path):
 
 
 def run(replay_dir, out_dir, workers=None, progress=print):
-    files = sorted(Path(replay_dir).glob("*.hdtreplay"))
+    files = sources.replay_files(replay_dir)
     rows, checks, stats, skipped = [], [], Counter(), 0
     with ProcessPoolExecutor(workers) as pool:
         for i, (r, error) in enumerate(pool.map(_one, files, chunksize=4), 1):

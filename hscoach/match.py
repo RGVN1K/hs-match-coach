@@ -9,7 +9,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from hearthstone.enums import (
-    BlockType, CardType, ChoiceType, FormatType, GameTag, GameType, PlayState, Step, Zone,
+    BlockType, CardType, ChoiceType, FormatType, GameTag, GameType, MetaDataType, PlayState, Step as GameStep, Zone,
 )
 from hslog import LogParser
 from hslog.export import EntityTreeExporter, FriendlyPlayerExporter
@@ -93,6 +93,21 @@ class EnemyTurn:
 
 
 @dataclass
+class Step:
+    """One thing that happened and the table right after it settled. The review page plays these."""
+    turn: int
+    mine: bool
+    kind: str        # start | play | use | power | attack | rewind | end
+    card_id: str = ""
+    name: str = ""
+    source: int = 0          # entity ids, to light up who attacked whom
+    target: int = 0
+    target_name: str = ""
+    hits: list = field(default_factory=list)     # every damage and healing the game logged in it, see _hit
+    state: dict = None
+
+
+@dataclass
 class Match:
     source: str
     date: str
@@ -115,6 +130,7 @@ class Match:
     # (what I did, damage we predicted, damage the enemy hero really took)
     damage_checks: list = field(default_factory=list)
     enemy_turns: list = field(default_factory=list)      # [EnemyTurn]
+    steps: list = field(default_factory=list)            # [Step]
     playable: dict = field(default_factory=dict)         # my turn -> (enemy minions, [(card, cost)] I could still play) at its end
 
 
@@ -135,6 +151,8 @@ class _Recorder(EntityTreeExporter):
         self.enemy_turns = {}   # turn -> EnemyTurn; after a rewind the later one is real
         self._my_unspent, self._opp_unspent = None, None
         self.playable = {}
+        self.steps, self._open = [], None
+        self._hits, self._sources = [], []       # damage in this step; whose effects are running
 
     # ---- small helpers -------------------------------------------------
     @property
@@ -170,6 +188,7 @@ class _Recorder(EntityTreeExporter):
             entity = self._entity(packet.entity)
             foes = self._targets()
             if entity is not None and entity.type != CardType.GAME:
+                self._settle_step()
                 record = (self.turn, self._is_mine(entity), entity,
                           getattr(entity, "card_id", None), packet)
                 on_board = entity.zone == Zone.PLAY
@@ -177,7 +196,9 @@ class _Recorder(EntityTreeExporter):
         expected = self._expected_damage(packet) if record and record[1] else None
         health = self._health(self.opp.hero) if expected else 0
         self._depth += 1
+        self._sources.append(packet)
         super().handle_block(packet)
+        self._sources.pop()
         self._depth -= 1
         if expected:
             self.damage_checks.append((*expected, health - self._health(self.opp.hero)))
@@ -189,6 +210,11 @@ class _Recorder(EntityTreeExporter):
                 event.kind = "use"       # a location or titan that was already on the board
             self.events.insert(position, event)
             self._acted(event, entity)
+            target = self._entity(packet.target)
+            if packet.type == BlockType.ATTACK:
+                target = self._entity(self.game.tags.get(GameTag.PROPOSED_DEFENDER)) or target
+            self._step(event.mine, event.kind, record[3] or entity.card_id or "", event.card,
+                       entity.id, target.id if target is not None else 0, event.target)
         self._note_opponent_cards()
 
     def _targets(self):
@@ -293,17 +319,22 @@ class _Recorder(EntityTreeExporter):
         if (packet.tag == GameTag.PLAYSTATE and packet.value == PlayState.WON
                 and self._entity(packet.entity) is self.me):
             self.won_on_my_turn = bool(self.me.tags.get(GameTag.CURRENT_PLAYER))
+        if packet.tag == GameTag.STEP and packet.value in (GameStep.MAIN_END, GameStep.MAIN_ACTION):
+            if self.me.hero and self.opp.hero:
+                mine = bool(self.me.tags.get(GameTag.CURRENT_PLAYER))
+                self._settle_step()
+                self._step(mine, "end" if packet.value == GameStep.MAIN_END else "start")
         # MAIN_ACTION = the draw is over and the player may act.
-        if packet.tag == GameTag.STEP and packet.value == Step.MAIN_ACTION:
+        if packet.tag == GameTag.STEP and packet.value == GameStep.MAIN_ACTION:
             if self.me.tags.get(GameTag.CURRENT_PLAYER):
                 self.snapshots.append(self._snapshot())
             elif self.me.hero and self.opp.hero:
                 self.enemy_turns[self.turn] = self._enemy_turn()
         # MAIN_END = the player pressed the button; what is left of the mana stays unused.
-        if (packet.tag == GameTag.STEP and packet.value == Step.MAIN_END
+        if (packet.tag == GameTag.STEP and packet.value == GameStep.MAIN_END
                 and self.opp.tags.get(GameTag.CURRENT_PLAYER)):
             self._opp_unspent = self._mana_left(self.opp)
-        elif packet.tag == GameTag.STEP and packet.value == Step.MAIN_END:
+        elif packet.tag == GameTag.STEP and packet.value == GameStep.MAIN_END:
             self._my_unspent = self._mana_left(self.me)
         return result
 
@@ -318,6 +349,7 @@ class _Recorder(EntityTreeExporter):
         return entity
 
     def handle_reset_game(self, packet):
+        self._settle_step()                 # the last table of the future that is now undone
         # Choices from an undone future were never really on offer.
         self.decisions = [d for d in self.decisions if d.turn != self.turn]
         # Everything that still exists is re-created right after this line. Whatever is
@@ -327,6 +359,7 @@ class _Recorder(EntityTreeExporter):
                 entity.tags[GameTag.ZONE] = Zone.INVALID
         self.events.append(Event(self.turn, bool(self.me.tags.get(GameTag.CURRENT_PLAYER)),
                                  "rewind", "game state restored"))
+        self._step(self.events[-1].mine, "rewind")
 
     def handle_change_entity(self, packet):
         entity = self._entity(packet.entity)
@@ -341,6 +374,77 @@ class _Recorder(EntityTreeExporter):
                 self.opp_seen[entity.id] = SeenCard(
                     max(self.turn, 1), entity.initial_card_id, self.arrived.get(entity.id),
                     self._origin(entity) if entity.id in self.arrived else "")
+
+    # ---- steps: the match as a film --------------------------------------
+    def _step(self, mine, kind, card_id="", name="", source=0, target=0, target_name=""):
+        self._open = Step(self.turn, mine, kind, card_id, name, source, target, target_name, self._hits)
+        self.steps.append(self._open)
+
+    def _settle_step(self):
+        """The next thing is about to happen, so the table now shows the result of the last one."""
+        if self._open is not None:
+            self._open.state = self._table()
+            self._open = None
+        self._hits = []
+
+    def handle_metadata(self, packet):
+        """The game notes every damage and healing with its amount; the running block says by whom."""
+        kind = {MetaDataType.DAMAGE: "damage", MetaDataType.HEALING: "heal"}.get(packet.meta)
+        amount = int(packet.data) if str(packet.data).isdigit() else 0
+        if kind and amount and self._sources:
+            for ref in packet.info:
+                self._hit(kind, self._sources[-1], self._entity(ref), amount)
+
+    def _hit(self, kind, block, target, amount):
+        if target is None or target.type not in (CardType.HERO, CardType.MINION, CardType.LOCATION):
+            return                      # a weapon losing durability is no hit
+        source = self._entity(block.entity)
+        back = block.type == BlockType.ATTACK and target is source      # the defender strikes back
+        if back:
+            source = self._entity(self.game.tags.get(GameTag.PROPOSED_DEFENDER)) or self._entity(block.target)
+        if source is None or source.type in (CardType.GAME, CardType.PLAYER):
+            source = target             # fatigue
+        label = lambda e: self._label(e) if e.type == CardType.HERO else cards.card_name(e.card_id)
+        self._hits.append(dict(kind=kind, n=amount, attack=block.type == BlockType.ATTACK, back=back, src=source.id, srcName=label(source), srcMine=self._is_mine(source),
+                               dst=target.id, dstName=label(target), dstMine=self._is_mine(target)))
+
+    def _quests(self, player):
+        """Quests on the table and how far they are; the game shows both players the same."""
+        return [dict(id=e.card_id, n=cards.card_name(e.card_id), done=e.tags.get(GameTag.QUEST_PROGRESS, 0), of=e.tags.get(GameTag.QUEST_PROGRESS_TOTAL, 0))
+                for e in player.in_zone(Zone.SECRET) if e.card_id and (e.tags.get(GameTag.QUEST) or e.tags.get(GameTag.QUESTLINE))]
+
+    def _table(self):
+        shield = ((GameTag.TAUNT, "taunt"), (GameTag.DIVINE_SHIELD, "shield"), (GameTag.FROZEN, "frozen"),
+                  (GameTag.STEALTH, "stealth"), (GameTag.DORMANT, "dormant"))
+        # What the trade check needs to know; the page doesn't show it.
+        rules = ((GameTag.POISONOUS, "poison"), (GameTag.VENOMOUS, "poison"), (GameTag.IMMUNE, "immune"), (GameTag.RUSH, "rush"),
+                 (GameTag.JUST_PLAYED, "fresh"), (GameTag.CANNOT_ATTACK_HEROES, "no face"), (GameTag.SILENCED, "silenced"),
+                 (GameTag.WINDFURY, "windfury"), (GameTag.CANT_ATTACK, "no attack"))
+
+        def side(p):
+            board = sorted((e for e in p.in_zone(Zone.PLAY) if e.type in (CardType.MINION, CardType.LOCATION)),
+                           key=lambda e: e.tags.get(GameTag.ZONE_POSITION, 0))
+            weapon = next((e for e in p.in_zone(Zone.PLAY) if e.type == CardType.WEAPON), None)
+            hero = p.hero
+            out = dict(
+                hero=dict(i=hero.id, id=hero.card_id or "", hp=hero.tags.get(GameTag.HEALTH, 0) - hero.tags.get(GameTag.DAMAGE, 0), full=hero.tags.get(GameTag.HEALTH, 0),
+                          armor=hero.tags.get(GameTag.ARMOR, 0), atk=hero.tags.get(GameTag.ATK, 0)),
+                board=[dict(i=e.id, id=e.card_id or "", n=cards.card_name(e.card_id), a=e.tags.get(GameTag.ATK, 0),
+                            h=self._health(e), hurt=e.tags.get(GameTag.DAMAGE, 0) > 0, loc=e.type == CardType.LOCATION,
+                            f=[word for tag, word in shield if e.tags.get(tag)], k=[word for tag, word in rules if e.tags.get(tag)]) for e in board],
+                deck=sum(1 for _ in p.in_zone(Zone.DECK)), mana=self._mana_left(p), max=self._mana(p),
+                secrets=sum(1 for e in p.in_zone(Zone.SECRET) if e.tags.get(GameTag.SECRET)), quests=self._quests(p))
+            if weapon is not None:
+                out["weapon"] = dict(id=weapon.card_id or "", n=cards.card_name(weapon.card_id),
+                                     a=weapon.tags.get(GameTag.ATK, 0), h=self._health(weapon))
+            return out
+
+        me, opp = side(self.me), side(self.opp)
+        hand = sorted(self.me.in_zone(Zone.HAND), key=lambda e: e.tags.get(GameTag.ZONE_POSITION, 0))
+        me["hand"] = [dict(i=e.id, id=e.card_id or "", n=cards.card_name(e.card_id), c=e.tags.get(GameTag.COST, 0))
+                      for e in hand]
+        opp["hand"] = [h.turn for h in self._opponent_hand()]
+        return dict(me=me, opp=opp)
 
     # ---- freezing a moment ---------------------------------------------
     def _board(self, player):
@@ -433,6 +537,7 @@ def parse(raw):
             raise MatchError("could not tell which player is me")
         rec = _Recorder(tree, my_id, raw.deck)
         rec.export()
+        rec._settle_step()
     except MatchError:
         raise
     except Exception as e:     # a truncated log can fail anywhere inside hslog
@@ -458,7 +563,7 @@ def parse(raw):
         mulligan=rec.mulligan(), decisions=rec.decisions,
         won_on_my_turn=rec.won_on_my_turn, saved_turns=rec.saved_turns,
         damage_checks=rec.damage_checks,
-        playable=rec.playable,
+        playable=rec.playable, steps=[x for x in rec.steps if x.state],
         enemy_turns=[t for _, t in sorted(rec.enemy_turns.items())],
         final_health=(max(rec._health(me.hero), 0), max(rec._health(opp.hero), 0)),
     )
