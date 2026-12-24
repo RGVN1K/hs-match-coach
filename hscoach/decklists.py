@@ -4,8 +4,13 @@ An opponent's deck is only partly visible, and a deck I never met can't be guess
 gives all 30 cards. The codes live in data/decks.txt, in the format the game itself copies, so the
 file can be edited by hand. It stays on my computer: lists from a website belong to that website.
 
-One list counts as much as one match of today. Tried on June-July 2026 with weights 0.3 to 4.
+One list I copied counts as much as one match of today. Tried on June-July 2026 with weights 0.3 to 4.
+
+A second file, data/site_decks.json, holds the lists of Hearthstone-Decks.net, given by its owner for this project (see
+site.py). There are over a thousand, so each of them counts as WEIGHT of a match, or they would drown what I really meet.
+Chosen on August-October 2026, where 0.03 and 0.1 were equally good and 1 was worse.
 """
+import json
 import math
 import re
 import time
@@ -23,8 +28,13 @@ _CODE = re.compile(r"(?<![\w+/=])AAE[A-Za-z0-9+/]{8,}={0,2}")
 _FORMATS = {1: "WILD", 2: "STANDARD"}
 
 
-# Different names for one kind of deck, as told by someone who plays them.
-SAME = {"Thief Priest": "Azalina Priest", "Pure Paladin": "Holy Paladin"}
+# Different names for one kind of deck. The first two as told by someone who plays them; the others because the very same
+# lists carry one name in my file and the other on Hearthstone-Decks.net.
+SAME = {"Thief Priest": "Azalina Priest", "Pure Paladin": "Holy Paladin",
+        "Aya Rogue": "Coin Rogue", "Blood Death Knight": "BBB Control Death Knight",
+        "Blood Vyranoth Death Knight": "BBB Control Death Knight", "Herald Blood Death Knight": "BBB Herald Death Knight",
+        "Contraband Mage": "Burn Mage", "N'Zoth Mech Hunter": "Mech Hunter", "Infinity Paladin": "Egg Paladin", "Herald C'Thun Warlock": "C'Thun Warlock",
+        "Warrior": "Cannon Warrior"}            # no name at all, but all 25 of them run Cannonmaster
 
 # Some cards set a rule for the whole deck ("Your starting Health is 40", "If your deck only has cards that cost (3) or
 # less"). Nobody plays them on the side, so they name the deck, whatever a page calls it: three of four "Hand Warlock"
@@ -44,7 +54,8 @@ def _mug_or_zee(names):
 
 # Only together do these cards say what the deck is. Irida Sinseeker sends the deck to the Void, which a Quest deck does too.
 # "Pure" only means no Neutral cards, and both Holy and Aura decks can be that; these two auras are what the second is built on.
-NAMED_BY_BOTH = {("Irida Sinseeker", "C'Thun, Eye of the Empire"): "Void C'Thun Demon Hunter",
+NAMED_BY_BOTH = {("C'Thun, Eye of the Empire", "Innervate"): "C'Thun Druid",
+                 ("Irida Sinseeker", "C'Thun, Eye of the Empire"): "Void C'Thun Demon Hunter",
                  ("Gnomish Aura", "Mekkatorque's Aura"): "Aura Paladin"}
 
 
@@ -77,6 +88,7 @@ class DeckList:
     hero_class: str = ""
     format: str = ""
     cards: Counter = field(default_factory=Counter)      # card name -> copies
+    site: bool = False          # from Hearthstone-Decks.net, not copied by me
     since: datetime = None      # from when it may be used; tests on older matches must not see it
 
     @property
@@ -150,11 +162,48 @@ def name_from_others(deck, others):
     return (name, share) if share >= SAME_KIND else ("", share)
 
 
+WEIGHT = 0.1        # what one list of the site counts, next to 1 for a match or a list of mine
+DAYS = 45           # older lists of the site are from another meta
+
+
 class DeckFile:
     def __init__(self, data_dir):
         self.path = Path(data_dir) / "decks.txt"
+        self.site = Path(data_dir) / "site_decks.json"
 
-    def load(self):
+    def load(self, days=DAYS):
+        """My lists and the newer ones of the site. `days=None` gives all of them, for tests on older matches."""
+        mine = self.own()
+        have = {(d.format, frozenset(d.cards.items())) for d in mine}
+        for d in self.from_site(days):
+            key = d.format, frozenset(d.cards.items())
+            if key not in have:
+                have.add(key)
+                mine.append(d)
+        return mine
+
+    def saved(self):
+        """{deck code: {"name", "fetchedAt"}}, the form in which the site's owner sent it."""
+        try:
+            return json.loads(self.site.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def from_site(self, days=None):
+        saved = self.saved()
+        newest = max((about["fetchedAt"][:10] for about in saved.values()), default="")
+        since = str(date.fromisoformat(newest) - timedelta(days=days)) if newest and days is not None else ""
+        out = []
+        for code, about in saved.items():
+            if about["fetchedAt"] >= since:         # before reading the code: that is the slow part
+                deck = decode(code, archetype(about["name"]), date.fromisoformat(about["fetchedAt"][:10]))
+                if deck:
+                    deck.site = True
+                    out.append(deck)
+        return out
+
+    def own(self):
+        """The lists I copied myself, from decks.txt."""
         if not self.path.exists():
             return []
         changed = datetime.fromtimestamp(self.path.stat().st_mtime)
@@ -170,12 +219,12 @@ class DeckFile:
         `title` names a bare code, and a deck that is there already.
 
         Returns (new decks, decks that were known)."""
-        known = {frozenset(d.cards.items()): d for d in self.load()}
+        known = {frozenset(d.cards.items()): d for d in self.own()}
         new, again = [], []
         for deck in read(text):
             deck.name = archetype(title or deck.name)
             if deck.unnamed:
-                deck.name = name_from_others(deck, known.values())[0] or deck.name
+                deck.name = name_from_others(deck, self.load())[0] or deck.name
             key = frozenset(deck.cards.items())
             if key in known:
                 known[key].name = deck.name if title else known[key].name
@@ -191,7 +240,7 @@ class DeckFile:
 
     def rename(self, deck, title):
         """Give a saved deck the name of the page it came from."""
-        decks = self.load()
+        decks = self.own()
         for d in decks:
             if d.cards == deck.cards:
                 d.name = deck.name = archetype(title)
@@ -218,7 +267,7 @@ def as_past_decks(decks, fmt, matches=()):
         if d.format == fmt:
             names = list(d.cards) + [p for c in d.cards for p in cards.package_of(c) if p in started]
             out.append(PastDeck("list:" + d.kind, d.known_from,
-                                d.hero_class, 0, dict.fromkeys(names, 0)))
+                                d.hero_class, 0, dict.fromkeys(names, 0), WEIGHT if d.site else 1))
     return out
 
 

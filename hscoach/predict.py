@@ -34,6 +34,7 @@ class PastDeck:
     opp_class: str
     turns: int
     first_seen: dict = field(default_factory=dict)    # card name -> turn first seen
+    weight: float = 1.0                               # how many matches of today it counts for
 
     def seen_by(self, turn):
         return {c for c, t in self.first_seen.items() if t <= turn}
@@ -97,7 +98,7 @@ class Predictor:
         self.half_life, self.missing, self.floor = half_life_days, missing, floor
 
     def _prior(self, past, now):
-        return [0.5 ** ((now - d.date).total_seconds() / 86400 / self.half_life) for d in past]
+        return [d.weight * 0.5 ** ((now - d.date).total_seconds() / 86400 / self.half_life) for d in past]
 
     def _popularity(self, past, weights):
         total = sum(weights) + 1

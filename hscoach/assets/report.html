@@ -249,7 +249,7 @@ function plan() {
 // The two decks: what their cards say, and my record.
 function facing() {
   const f = D.facing; if (!f) return;
-  $("facing").innerHTML = `<h2>Against ${esc(f.kind)}</h2><p class="soft">${f.want ? `This deck ${esc(f.want.charAt(0).toLowerCase() + f.want.slice(1))}. ` : ""}From the texts of ${f.lists === 1 ? "one saved list" : f.lists + " saved lists"}, not from this match.</p>
+  $("facing").innerHTML = `<h2>Against ${esc(f.kind)}</h2><p class="soft">${f.want ? `This deck ${esc(f.want.charAt(0).toLowerCase() + f.want.slice(1))}. ` : ""}What the cards say comes from ${f.lists === 1 ? "one saved list" : f.lists + " saved lists"} of this deck, not from this match.</p>
    <ul>${f.points.map(p => `<li class="look fact"><b>${esc(p.title)}</b><p>${esc(p.text)}</p></li>`).join("")}</ul>
    ${f.record.length ? `<p class="soft" style="margin-top:10px">Before this match: ${f.record.map(r => `${esc(r.what)} <b>${r.won} of ${r.of} won</b>`).join("; ")}.</p>` : ""}`;
 }

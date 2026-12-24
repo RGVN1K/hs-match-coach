@@ -187,7 +187,7 @@ def run(data_dir):
             cache[fmt] = load_decks(data_dir, fmt)
         decks = [d for d in cache[fmt] if d.date >= history_start]
         rows = collect(decks, start, end, collectible_names())
-        lists = as_past_decks(DeckFile(data_dir).load(), fmt, decks)
+        lists = as_past_decks(DeckFile(data_dir).load(days=None), fmt, decks)
         played = len({r["match"] for r in rows})
         small = start == FRESH_START and MIN_FRESH <= played < MIN_MATCHES
         if played < MIN_MATCHES and not small:
@@ -196,8 +196,7 @@ def run(data_dir):
             continue
         out += _section(title + (" (few matches: read the intervals)" if small else ""), rows)
         out[-1:] = clear_check(decks, start, end) + [""]
-        if start == FRESH_START and lists:      # older matches can't use lists from today
-            # Only matches played after the lists were added, with and without them.
+        if lists:                       # every list only for matches after the day it was published or copied
             first = min(d.date for d in lists)
             when = {d.match_id: d.date for d in decks}
             best = [r for r in rows if r["method"] == BEST and when.get(r["match"], first) >= first]
@@ -207,11 +206,13 @@ def run(data_dir):
             best, more = [r for r in best if r["match"] in same], [r for r in more if r["match"] in same]
             if same:
                 lo, hi = interval(more, best)
-                out[-1:] = [f"   {len(same)} matches since the deck lists were added: {rate(best):.1%} without them,"
+                out[-1:] = [f"   {len(same)} matches with the deck lists of that day: {rate(best):.1%} without them,"
                             f" {rate(more):.1%} with them, {100 * (rate(more) - rate(best)):+.1f} points"
-                            f"   ({100 * lo:+.1f} to {100 * hi:+.1f})",
-                            *by_fit(decks, DeckFile(data_dir).load(), fmt, best, more),
-                            *archetype_check([d for d in decks if d.date >= start], lists), ""]
+                            f"   ({100 * lo:+.1f} to {100 * hi:+.1f})", ""]
+            if same and start == FRESH_START:
+                now = DeckFile(data_dir).load()
+                out[-1:] = [*by_fit(decks, now, fmt, best, more),
+                            *archetype_check([d for d in decks if d.date >= start], as_past_decks(now, fmt, decks)), ""]
         saved += [dict(period=title, **r) for r in rows]
     lists = DeckFile(data_dir).load()
     if lists and "STANDARD" in cache:

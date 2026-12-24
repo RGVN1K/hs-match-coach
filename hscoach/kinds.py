@@ -47,6 +47,11 @@ def signature(kind, kinds, most=4):
     return [(card, here, there) for gain, _, card, here, there in sorted(found, key=lambda x: (-x[0], -x[1], x[2]))[:most] if gain > .3]
 
 
+def common(kinds):
+    """Without the kinds that are only one list of the site: often a deck of one player, or a slip in its name."""
+    return {k: ds for k, ds in kinds.items() if len(ds) > 1 or not ds[0].site}
+
+
 TWINS = 0.75        # kinds that share this much of their cards are one deck in two versions
 GAP = 0.5           # a card tells two kinds apart when this many more of one kind's lists run it
 
@@ -98,6 +103,7 @@ def test(decks, cards_seen=(2, 4, 8), repeats=20, folds=5, fmt="STANDARD", plans
     and the lists whose name may be wrong. With `plans`, what each deck wants is guessed too and added to `planned`.
     `extra` counts how often it was among the first two, right when twins count as one, and right about a telling card.
 
+    When there are lists of the site too, only my own are hidden: those I named myself. The others help to recognise them.
     Each list is hidden once per repeat and recognised from a few of its cards, cheap ones more likely, as in a match."""
     from .cards import cost_of
     from .decklists import archetypes, as_past_decks
@@ -116,6 +122,8 @@ def test(decks, cards_seen=(2, 4, 8), repeats=20, folds=5, fmt="STANDARD", plans
                 where[i] = spread[key[:2]] % folds
             spread[key[:2]] += 1
         for i, deck in enumerate(decks):
+            if deck.site:
+                continue
             train = [hyps[j] for j in range(len(decks)) if where[j] != where[i]]
             known = sum(where[j] != where[i] and decks[j].hero_class == deck.hero_class and decks[j].kind == deck.kind
                         for j in range(len(decks)))
@@ -150,12 +158,13 @@ def test(decks, cards_seen=(2, 4, 8), repeats=20, folds=5, fmt="STANDARD", plans
     return out, mistakes, odd
 
 
-def report(decks, plans=None, repeats=100):
+def report(decks, plans=None, repeats=None):
     """The test as text, and the kinds that need more lists."""
+    repeats = repeats or (20 if any(d.site for d in decks) else 100)        # the big collection takes longer
     kinds, planned, extra = by_kind(decks), [], defaultdict(list)
     out, mistakes, odd = test(decks, repeats=repeats, plans=plans, planned=planned, extra=extra)
     share = lambda v: f"{sum(v) / len(v):.0%}" if v else "-"
-    text = [f"{sum(map(len, kinds.values()))} lists, {len(kinds)} kinds of deck. Each list was hidden {repeats} times and recognised from some of its cards.",
+    text = [f"{sum(map(len, kinds.values()))} lists, {len(kinds)} kinds of deck. Each {'list of mine' if any(d.site for d in decks) else 'list'} was hidden {repeats} times and recognised from some of its cards.",
             "", "lists of that kind it knew   " + "".join(f"{n:>4} cards seen" for n in out)]
     for known in range(ENOUGH + 1):
         if any(out[n][known] for n in out):
@@ -241,7 +250,7 @@ def save_plan_page(data_dir, decks):
     """A page that asks for the plan of every kind of deck. Returns (path, number of kinds, card ids of its pictures)."""
     from .cards import _by_name
     from .visual import ASSETS, PICTURES, _json, _with_fonts
-    kinds, known = by_kind(decks), load_plans(data_dir)
+    kinds, known = common(by_kind(decks)), load_plans(data_dir)
     nice = {"DEATHKNIGHT": "Death Knight", "DEMONHUNTER": "Demon Hunter"}
     items = [dict(kind=k[1], cls=nice.get(k[0], k[0].title()), lists=len(ds), plan=known.get(k[1], ""),
                   cards=[dict(name=c, here=h, there=t) for c, h, t in signature(k, kinds, 5)]) for k, ds in sorted(kinds.items())]

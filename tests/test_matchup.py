@@ -79,3 +79,21 @@ def test_some_decks_are_named_by_two_cards_together():
     assert deck("Quest Demon Hunter", "DEMONHUNTER", Irida_Sinseeker=1).kind == "Quest Demon Hunter"
     assert deck("Pure Paladin", "PALADIN", **{"Gnomish Aura": 2, "Mekkatorque's Aura": 1}).kind == "Aura Paladin"
     assert deck("Pure Paladin", "PALADIN", Consecration=2).kind == "Holy Paladin"
+
+
+def test_the_time_i_had_against_a_deck_with_a_finisher():
+    half = lambda turn, mine, hit=0, *names: dict(turn=turn, mine=mine, hit=hit, cards=list(names))
+    halves = [half(1, True, 5), half(1, False), half(2, True, 7), half(2, False, 0, "Timethief Rafaam")]
+    assert matchup.finish(SimpleNamespace(steps=[]), halves) == ("Timethief Rafaam", 2)
+    past = [dict(kind="Rafaam Warlock", end=["Timethief Rafaam", t]) for t in (13, 12)] + [dict(kind="Zoo Warlock", end=None)]
+    title, text = matchup._clock(dict(end=("Timethief Rafaam", 2), turns=2), past, "Rafaam Warlock", halves)
+    assert "on turn 2" in text and "12 damage, 6.0 a turn" in text and "turns 12, 13" in text
+    assert "before they got there" in matchup._clock(dict(end=None, turns=2), past, "Rafaam Warlock", halves)[1]
+    assert matchup._clock(dict(end=None, turns=2), past, "Zoo Warlock", halves) is None
+
+
+def test_a_quest_is_done_when_none_is_left():
+    step = lambda turn, *q: SimpleNamespace(kind="end", turn=turn, state={"me": {}, "opp": {"hero": {}, "quests": list(q)}})
+    steps = [step(1), step(1, "a", "b"), step(4, "a"), step(7), step(8)]
+    assert matchup.finish(SimpleNamespace(steps=steps), []) == ("their quest", 7)
+    assert matchup.finish(SimpleNamespace(steps=steps[:3]), []) is None

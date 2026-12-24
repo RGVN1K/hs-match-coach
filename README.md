@@ -5,7 +5,7 @@ rebuilds the match turn by turn, and turns your old matches into a dataset for p
 opponent's deck.
 
 It never clicks, never plays, and never touches the game's memory or network traffic. It only
-reads the text files the game writes. The one thing it downloads is card pictures, see below.
+reads the text files the game writes. It only goes online when asked to: for card pictures and for new deck lists, see below.
 
 ![Match report: health of both players by turn, a missed lethal of 15 damage against 14 health, and the board at that moment](docs/report.png)
 
@@ -45,6 +45,10 @@ python coach.py dataset "%APPDATA%/HearthstoneDeckTracker/Replays"
 
 # popular deck lists as extra knowledge: run this, then copy deck codes one after another
 python coach.py decks
+
+# the lists of Hearthstone-Decks.net, with permission: the file its owner sent me once, then the new decks once a day
+python coach.py decks --import decks.json
+python coach.py decks --update
 
 # how good are the deck guesses?
 python coach.py evaluate
@@ -132,8 +136,25 @@ A list only helps against the deck it describes. Where one fitted at least 90% o
 was 84% (59% without lists, 17 matches); where none fitted 70%, the lists changed almost nothing (6 matches).
 So `decks` and `evaluate` name the recent opponents whose deck no list knows, and the cards to look for.
 
-The lists are not in this repository: they belong to the sites they come from. Mine are copied by hand
+The lists are not in this repository: they belong to the sites they come from. 175 of mine are copied by hand
 from HSReplay.net, for personal use and with their written permission. Thanks!
+
+**The big collection.** neon31, who runs [Hearthstone-Decks.net](https://hearthstone-decks.net/), sent me his deck codes with
+their names for this project: 2,712 of them are Standard decks since July 2026. Thank you! As every list has a date, old matches
+can be replayed with only the lists that were out before that match:
+
+| Standard matches | Without lists | With the lists of that day | Difference |
+|---|---|---|---|
+| 1 Aug to 15 Dec 2026, 151 matches | 63.9% | 66.5% | +2.6 points (+0.5 to +4.8) |
+| From 16 Dec 2026, 55 matches | 53.1% | 75.7% | +22.6 points (+16.9 to +28.4) |
+
+They help most when my own matches know little: in the 13 matches between a new set and 16 December, 41% became 80%. With
+over a thousand lists each one has to count less than a match I played, or they drown what I really meet. The weight 0.1 comes
+from August to October, where 0.03 and 0.1 were equally good and 1 was no better than having no lists. Next to the lists I had
+copied myself, the gain on the newest 42 matches is small (72.9% to 74.3%), too few matches to be sure.
+
+`hscoach/site.py` fetches new decks as agreed with him: one check a day, a pause between pages, the program says who it is, and
+when the site refuses it stops and does not look for another way in.
 
 ### Ideas about turns
 
@@ -376,7 +397,7 @@ legendary that every deck of the class runs says nothing. `hscoach/kinds.py` fin
 of this kind have them, few others do. Of the best such cards 36% are legendaries, while legendaries are 23% of all cards.
 
 `coach.py decks --test` hides every copied list 100 times and recognises it from some of its cards. Lists that are 90% the same
-are hidden together, because a near copy in the training part would make the test too easy. On 173 lists of 59 kinds:
+are hidden together, because a near copy in the training part would make the test too easy. On my own 173 lists of 59 kinds, before the big collection:
 
 | Lists of that kind it knew | 2 cards seen | 4 | 8 |
 |---|---|---|---|
@@ -385,6 +406,13 @@ are hidden together, because a near copy in the training part would make the tes
 | 5 or more | 83% | 88% | 94% |
 | All with at least one | 57% | 68% | 76% |
 | ... one of the first two | 80% | 86% | 89% |
+
+With the 1,263 newest lists of Hearthstone-Decks.net to learn from, my lists were named correctly in 61% of the tests after 4
+cards instead of 54%, and in 69% instead of 63% after 8. Here a kind that no other list shows counts as wrong, so these numbers are lower than the
+table. The site's lists of the last week went from 52% to 69%.
+
+The two sources often name the same deck differently. The 120 lists that are in both say which names belong together: Aya Rogue
+is Coin Rogue, Blood Death Knight is BBB Control Death Knight.
 
 More lists help more than a better model. Eleven models were compared in repeated tests: single lists, whole kinds, a trained
 classifier, mixes of them, extra weight for legendaries, and borrowing from decks of other classes with the same word in their
@@ -431,6 +459,9 @@ the 40 Health of Azalina Soulsever buy about that much. `coach.py race` fills th
 | Damage cards in the text against damage those cards did per turn, 110 matches | correlation 0.36 |
 | Chance to have drawn a clear by turn 7: said 49%, 68%, 90% | seen in 24%, 47%, 62%; an unplayed one in hand stays unseen |
 | Does a score from the texts say who wins? 38 published statements | right 34% to 61%; naming the generally stronger deck: 68% |
+
+Some decks don't care about my Health: Timethief Rafaam destroys my hero, a finished quest changes the match. For those the match
+page tells the time I had: on which turn it came, how much damage I did until then, and when it came in other matches of mine.
 
 So the page describes and names no favourite. The statements came from the
 [Data Reaper Reports](https://www.vicioussyndicate.com/vs-data-reaper-report-363/) and [HS Pulse](https://hspulse.net/hs) and were

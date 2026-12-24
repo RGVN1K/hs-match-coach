@@ -8,11 +8,12 @@ Priest beats Zee Shaman" (Vicious Syndicate reports of November and December 202
 at a time it was right 34% to 61% of the time, while simply naming the deck that wins more in general was right 68%.
 """
 import json
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from statistics import median
 
-from . import deck_text, kinds
+from . import attention, deck_text, kinds
 from .cards import card_name
 from .decklists import archetypes, as_past_decks
 from .plans import PLANS as MINE
@@ -41,6 +42,47 @@ def last_ten(match, halves):
     return None
 
 
+_DESTROYS = re.compile(r"destroy the enemy hero", re.I)
+
+
+def finish(match, halves):
+    """(what, turn) when the opponent got what their deck works for: a card that destroys my hero, or their whole quest.
+
+    Some quests are two at once (Reach Equilibrium). The turn counts on which none is left."""
+    for h in halves:
+        if not h["mine"]:
+            for card in h["cards"]:
+                if _DESTROYS.search(attention._text(card)):
+                    return card, h["turn"]
+    had = False
+    for s in match.steps:
+        if s.kind == "end":
+            quests = next((v.get("quests") for k, v in s.state.items() if k != "me" and isinstance(v, dict) and "hero" in v), None)
+            if had and quests == []:
+                return "their quest", s.turn
+            had = had or bool(quests)
+    return None
+
+
+def _clock(now, past, kind, halves):
+    """(title, text) about the time I had, or None. Only for decks that ended a match of mine this way, or did it now."""
+    turns = sorted(e["end"][1] for e in past if e.get("end") and e["kind"] == kind)
+    done = lambda until: sum(h["hit"] for h in halves if h["mine"] and h["turn"] <= until and h["hit"] < 100)
+    others = ""
+    if turns:
+        others = (f" In {len(turns)} other match{'es' if len(turns) > 1 else ''} of mine it came on turn{'s' if len(turns) > 1 else ''} "
+                  + ", ".join(map(str, turns)) + ".")
+    if now.get("end"):
+        what, turn = now["end"]
+        came = (f"{what} destroys my hero, however much Health I have. They played it on turn {turn}." if what != "their quest"
+                else f"They finished their quest on turn {turn}.")
+        return "The time I had", f"{came} Up to then I did {done(turn)} damage, {done(turn) / turn:.1f} a turn.{others}"
+    if len(turns) >= 2:
+        return "The time I had", (f"This match ended on turn {now['turns']}, before they got there. I did {done(now['turns'])} damage, "
+                                  f"{done(now['turns']) / now['turns']:.1f} a turn.{others}")
+    return None
+
+
 def entry(match, halves):
     """What is kept of a match. The cards, not the kind of deck: its name gets better with every list I add."""
     if match.format != "STANDARD" or match.result not in ("WON", "LOST") or not match.steps:
@@ -48,7 +90,7 @@ def entry(match, halves):
     plan = plan_of(match)
     return _key(match), dict(date=match.date, me=match.my_class, mine=plan.key if plan else "", opp=match.opp_class,
                              cards=sorted({card_name(c.card_id) for c in match.opp_deck_seen}), won=match.result == "WON",
-                             turns=match.turns, last=last_ten(match, halves))
+                             turns=match.turns, last=last_ten(match, halves), end=finish(match, halves))
 
 
 def _file(data_dir):
@@ -199,8 +241,10 @@ def about(match, halves, lists, wants, entries):
     own = _mine(this["mine"], lists)
     mine = Side("my deck", own, WANTS[this["mine"]]) if own else None
     past = [e for e in history({k: e for k, e in dict(entries).items() if k != now[0]}, lists, wants)]
+    clock = _clock(now[1], past, theirs.name, halves)
+    facts = ([clock] if clock else []) + points(mine, theirs, past)
     return dict(kind=theirs.name, lists=theirs.size, want=kinds.PLANS[theirs.want][0] if theirs.want else "",
-                points=[dict(title=t, text=x) for t, x in points(mine, theirs, past)[:4]],
+                points=[dict(title=t, text=x) for t, x in facts[:4]],
                 record=[dict(what=w, won=a, of=n, turns=t) for w, a, n, t in record(past, this["mine"], theirs)])
 
 
@@ -210,7 +254,7 @@ def save_page(data_dir, lists):
     """A page to put any two kinds of deck next to each other. Returns (path, number of kinds, ids of its pictures)."""
     from .cards import _by_name
     from .visual import ASSETS, PICTURES, _json, _style
-    groups, wants = kinds.by_kind(lists), kinds.load_plans(data_dir)
+    groups, wants = kinds.common(kinds.by_kind(lists)), kinds.load_plans(data_dir)
     past = history(load(data_dir), lists, wants)
     nice = {"DEATHKNIGHT": "Death Knight", "DEMONHUNTER": "Demon Hunter"}
     order = sorted(groups)

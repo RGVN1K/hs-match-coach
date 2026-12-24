@@ -105,6 +105,8 @@ def main():
     c.add_argument("--list", action="store_true", help="only show what is there")
     c.add_argument("--test", action="store_true", help="how reliably each kind of deck is recognised, and where more lists help")
     c.add_argument("--plans", action="store_true", help="a page that asks what each kind of deck wants")
+    c.add_argument("--update", action="store_true", help="fetch the newest decks of Hearthstone-Decks.net, at most once a day")
+    c.add_argument("--import", dest="file", help="add the file with all decks that the owner of the site sent")
     c.add_argument("--matchups", action="store_true", help="a page that puts any two decks next to each other")
     k = sub.add_parser("lethal", help="find missed lethals in all saved replays")
     k.add_argument("path", nargs="?", help="left out: the usual folder of Hearthstone Deck Tracker")
@@ -138,6 +140,17 @@ def main():
     if args.cmd == "decks" and args.test:
         from hscoach import kinds
         print(kinds.report(decklists.DeckFile(args.data).load(), kinds.load_plans(args.data)))
+        return
+
+    if args.cmd == "decks" and (args.update or args.file):
+        from hscoach import site
+        if args.file:
+            good, new = site.import_file(args.data, args.file)
+            print(f"{good} decks read, {new} of them new.")
+        if args.update:
+            site.update(args.data, lambda text: print(text, flush=True))
+        lists = decklists.DeckFile(args.data).load()
+        print(f"{len(lists)} lists in use: {sum(not d.site for d in lists)} of mine, {sum(d.site for d in lists)} of Hearthstone-Decks.net.")
         return
 
     if args.cmd == "decks" and args.matchups:
