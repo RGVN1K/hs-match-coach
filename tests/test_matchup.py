@@ -33,7 +33,7 @@ def test_forty_health_is_told_in_turns_of_my_own_matches():
     assert me["health"] == 40 and me["size"] == 40
     title, text = matchup.points(me, them)[0]
     assert title == "10 more Health" and "turns" not in text                                # nothing known yet
-    past = [dict(last=2, plan="Hits my hero")] * 5 + [dict(last=9, plan="Outlasts me")]
+    past = [dict(last=2, plan=["Hits my hero"])] * 5 + [dict(last=9, plan=["Outlasts me"])]
     assert "the last 10 damage took them 2 turns" in matchup.points(me, them, past)[0][1]
     assert "They have 10 more Health" in [t for t, _ in matchup.points(them, me)]
 
@@ -97,3 +97,9 @@ def test_a_quest_is_done_when_none_is_left():
     steps = [step(1), step(1, "a", "b"), step(4, "a"), step(7), step(8)]
     assert matchup.finish(SimpleNamespace(steps=steps), []) == ("their quest", 7)
     assert matchup.finish(SimpleNamespace(steps=steps[:3]), []) is None
+
+
+def test_both_plans_of_a_deck_count():
+    them = side("Two ways", "outlast+hit", *["Frostbolt"] * 4)
+    past = [dict(last=2, plan=["Outlasts me", "Hits my hero"])] * 5
+    assert "decks that hit my hero" in matchup.points(side("my deck", "board", "Azalina Soulsever"), them, past)[0][1]

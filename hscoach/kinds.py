@@ -134,7 +134,7 @@ def test(decks, cards_seen=(2, 4, 8), repeats=20, folds=5, fmt="STANDARD", plans
                 right = bool(found) and found[0][0] == deck.kind
                 if plans and known and deck.kind in plans:
                     guess = plan_chances(found, plans)
-                    planned.append((n, plans[deck.kind], bool(guess) and guess[0][0] == PLANS[plans[deck.kind]][0]))
+                    planned.append((n, plans[deck.kind], bool(guess) and guess[0][0] in [PLANS[p][0] for p in both(plans[deck.kind])]))
                 if extra is not None and known and found:
                     two = [k for k, _ in found[:2]]
                     extra["two", n].append(deck.kind in two)
@@ -180,11 +180,11 @@ def report(decks, plans=None, repeats=None):
     if planned:
         text += ["", "What it wants (kinds it knew)" + "".join(f"{n:>4} cards seen" for n in out)]
         for plan, (name, _) in PLANS.items():
-            rows = {n: [ok for m, p, ok in planned if m == n and p == plan] for n in out}
+            rows = {n: [ok for m, p, ok in planned if m == n and plan in both(p)] for n in out}
             if any(rows.values()):
                 text.append(f"  {name:<27}" + "".join(f"{share(rows[n]):>15}" for n in out))
         text.append(f"  {'all':<27}" + "".join(f"{share([ok for m, _, ok in planned if m == n]):>15}" for n in out))
-        most = Counter(p for _, p, _ in planned).most_common(1)[0]
+        most = Counter(p for _, plan, _ in planned for p in both(plan)).most_common(1)[0]
         text.append(f"  Always saying \"{PLANS[most[0]][0]}\" would be right {most[1] / len(planned):.0%}.")
     close = twins(kinds)
     if close:
@@ -211,20 +211,30 @@ def _file(data_dir):
     return Path(data_dir) / "enemy_plans.json"
 
 
+def both(plan):
+    """The keys of PLANS in an answer. A deck can win in two ways: "board+outlast" is the board first, outlasting me second."""
+    return tuple(p for p in dict.fromkeys(plan.split("+")) if p in PLANS)[:2]
+
+
+def say(plan):
+    """ "board+outlast" -> "Wins with the board or outlasts me"."""
+    return " or ".join(name if i == 0 else name[0].lower() + name[1:] for i, name in enumerate(PLANS[p][0] for p in both(plan)))
+
+
 def load_plans(data_dir):
-    """{kind: key of PLANS}, as told by the player."""
+    """{kind: one key of PLANS or two with a +}, as told by the player."""
     try:
-        return {k: v for k, v in json.loads(_file(data_dir).read_text(encoding="utf-8")).items() if v in PLANS}
+        return {k: "+".join(both(v)) for k, v in json.loads(_file(data_dir).read_text(encoding="utf-8")).items() if both(v)}
     except (OSError, ValueError, AttributeError):
         return {}
 
 
 def read_plans(text):
-    """The answers copied from the page: one line per kind, "Chef Druid = hit"."""
+    """The answers copied from the page: one line per kind, "Chef Druid = hit" or "Azalina Priest = board+outlast"."""
     if not text.startswith("Plans of decks"):
         return {}
-    found = re.findall(r"^(.+?) = (\w+)\s*$", text, re.M)
-    return {name: plan for name, plan in found if plan in PLANS}
+    found = re.findall(r"^(.+?) = ([\w+]+)\s*$", text, re.M)
+    return {name: "+".join(both(plan)) for name, plan in found if both(plan)}
 
 
 def save_plans(data_dir, plans):
@@ -235,11 +245,13 @@ def save_plans(data_dir, plans):
 
 def plan_chances(found, plans):
     """[(name of the plan, chance)] from [(kind, chance)]. Kinds that want the same add up, so this is known earlier and
-    more surely than the kind itself. A kind the player gave no plan for counts as unknown and is left out."""
+    more surely than the kind itself. A kind the player gave no plan for counts as unknown and is left out.
+    A kind that can win in two ways counts for both, so the chances can add up to more than 1."""
     out = Counter()
     for name, chance, *_ in found:
         if name in plans:
-            out[PLANS[plans[name]][0]] += chance
+            for plan in both(plans[name]):
+                out[PLANS[plan][0]] += chance
     return out.most_common()
 
 

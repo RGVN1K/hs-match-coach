@@ -45,7 +45,7 @@ const options = own => { const by = new Map(); K.forEach((k, i) => { const g = o
   return [...by].sort((a, b) => (b[0] === "My decks") - (a[0] === "My decks")).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map(i => `<option value="${i}">${esc(K[i].name)}</option>`).join("")}</optgroup>`).join(""); };
 $("mine").innerHTML = options(true); $("theirs").innerHTML = options(false);
 const about = i => { const k = K[i], near = k.near.map(([j, s]) => `${esc(K[j].name)} (${Math.round(s * 100)}% the same)`);
-  return `${k.want ? esc(P.wants[k.want][0]) + ". " : ""}${k.lists} ${k.lists === 1 ? "list" : "lists"}.${k.marks.length ? ` Known by ${k.marks.map(Cards.name.bind(Cards)).join("; ")}.` : ""}${near.length ? ` Nearly the same deck: ${near.join(", ")}.` : ""}`; };
+  return `${k.want ? esc(k.want) + ". " : ""}${k.lists} ${k.lists === 1 ? "list" : "lists"}.${k.marks.length ? ` Known by ${k.marks.map(Cards.name.bind(Cards)).join("; ")}.` : ""}${near.length ? ` Nearly the same deck: ${near.join(", ")}.` : ""}`; };
 function show() {
   const i = +$("mine").value, j = +$("theirs").value, a = K[i], b = K[j];
   $("m0").innerHTML = about(i); $("m1").innerHTML = about(j);

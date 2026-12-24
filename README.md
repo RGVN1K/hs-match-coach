@@ -12,6 +12,21 @@ reads the text files the game writes. It only goes online when asked to: for car
 *A match I lost. On turn 9 the enemy had 14 health and I had 15 damage, but I used part of it on
 minions. Reports are single HTML files that open in any browser.*
 
+## Results in short
+
+Every number comes from replaying old matches in order: a match only sees what was known before it. The ranges are 95%
+intervals over whole matches.
+
+| Question | Result |
+|---|---|
+| Of the cards the opponent shows next turn, how many were in the 10 guesses? (55 newest matches) | 75.7%; 53.1% without deck lists (+22.6 points, +16.9 to +28.4) |
+| And if a saved list fits their deck to 90%? (38 matches) | 84%; knowing that list from the start would give 92% |
+| Is the name of the deck right after 4 cards? | 61% of my 174 lists, each hidden and recognised again; 54% before the big collection |
+| Is it clear by then how the deck wants to win? | 90%; always giving the most common answer: 63% |
+| Did I miss a win I had on the board? | In 10 turns of 461 Standard matches in 2026, one of them in a match I lost |
+
+What was tried and did not help is listed too, see "Tried and left out".
+
 ## What works today
 
 | Step | Status |
@@ -435,6 +450,9 @@ copied here), pointed out by neon31 of Hearthstone-Decks.net, split the same lis
 condition. The answers stay in `data/enemy_plans.json`. While playing, kinds that want the same add up, so the plan is
 known earlier and more surely than the kind: decks that get mixed up mostly want the same thing.
 
+A deck can win in two ways: Azalina Priest takes the board, and it can also outlast me. Such a deck gets two answers, the main
+one first, and counts for both. The panel then shows both plans, and the chances can add up to more than 100%.
+
 | Plan (my labels) | 2 cards seen | 4 | 8 |
 |---|---|---|---|
 | Hits my hero | 62% | 81% | 90% |
@@ -480,3 +498,13 @@ only used for this check.
 - **Attacking minions instead of the hero while they threaten to kill me**: of 122 turns where I left a threat standing I hit
   the hero in 8, so there was no habit to point out.
 - **When a quest will be done**, from its pace so far: 143 guesses, 24% right within a turn. Only the progress is shown.
+
+- **Swapped cards, judged by the kind of deck.** Players change a few cards of a list. The model asks how common an unknown card is
+  in the class; asking how common it is in that kind of deck looked better on hidden lists (71.6% to 73.0% when at least a fifth of the
+  cards differ). On real matches it was +0.4 points on the 55 newest (-0.9 to +1.7) and +0.3 on the 151 before them.
+- **One copy or two.** A card that is in the deck twice should come sooner. Counting single copies as 85% to 40% of a pair never helped.
+- **Timing of each card, not only of its mana cost.** The best of 24 settings gained 1.0 point on the matches it was chosen on (+0.1 to
+  +2.0), then +0.6 on 195 untouched matches (-0.2 to +1.4) and nothing on the 55 newest. That is how a lucky setting looks.
+
+**How much is left?** With the best fitting list known from the start, the 10 guesses would hold 92% of the next cards. The model reaches
+84% on the same matches. The rest is mostly luck of the draw, so more tuning has little to win.

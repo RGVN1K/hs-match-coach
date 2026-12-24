@@ -560,7 +560,9 @@ def draw_enemy(p, pic):
     if pic.get("wants") and pic["wants"][0][1] >= SURE_PLAN:
         p.rule()
         p.text("Their plan", SOFT, p.small, 4)
-        p.row(None, *_plan_row(pic["wants"][0]))
+        for plan in pic["wants"]:
+            if plan[1] >= SURE_PLAN:                # two rows for a deck that can win in two ways
+                p.row(None, *_plan_row(plan))
     if pic.get("kinds") and pic["kinds"][0][1] >= SURE_KIND:
         p.rule()
         p.text("Kind of deck", SOFT, p.small, 4)

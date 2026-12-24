@@ -20,7 +20,7 @@ h2{margin-top:36px}
 </style>
 <main>
  <h1>What does this deck want?</h1>
- <p class="lede">Pick how each deck tries to win. Leave out the ones you don't know. The cards named are the ones that set it apart from the other decks of its class.</p>
+ <p class="lede">Pick how each deck tries to win. A deck that can win in two ways gets two, the main one first. Leave out the ones you don't know. The cards named are the ones that set it apart from the other decks of its class.</p>
  <ul class="how" id="how"></ul>
  <div id="list"></div>
 </main>
@@ -35,17 +35,21 @@ const KEY = "deck plans";
 let marks = {};
 try { marks = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
 const of = k => k.kind in marks ? marks[k.kind] : k.plan;
+const two = k => of(k) ? of(k).split("+") : [], has = (k, p) => two(k).includes(p);
+const label = (k, p, name) => (two(k).length > 1 && has(k, p) ? `${two(k).indexOf(p) + 1}. ` : "") + esc(name);
 const state = text => $("state").textContent = text || `${K.filter(of).length} of ${K.length} answered`;
 $("how").innerHTML = Object.values(P).map(([name, what]) => `<li><b>${esc(name)}</b><br>${esc(what)}</li>`).join("");
 let cls = "";
 $("list").innerHTML = K.map((k, i) => (k.cls !== cls ? `<h2>${esc(cls = k.cls)}</h2>` : "") + `<div class="kind"><div><h3>${esc(k.kind)}</h3>
  <p>${k.cards.length ? k.cards.map(c => Cards.name(c.name)).join(", ") : "No card sets it apart yet"}</p></div>
- <div class="pickone" role="group" aria-label="${esc(k.kind)}">${Object.entries(P).map(([p, [name]]) => `<button data-i="${i}" data-p="${p}" aria-pressed="${of(k) === p}">${esc(name)}</button>`).join("")}</div></div>`).join("");
+ <div class="pickone" role="group" aria-label="${esc(k.kind)}">${Object.entries(P).map(([p, [name]]) => `<button data-i="${i}" data-p="${p}" aria-pressed="${has(k, p)}">${label(k, p, name)}</button>`).join("")}</div></div>`).join("");
 $("list").onclick = e => {
   const b = e.target.closest("[data-p]"); if (!b) return;
-  const k = K[b.dataset.i]; marks[k.kind] = of(k) === b.dataset.p ? "" : b.dataset.p;
+  const k = K[b.dataset.i], p = b.dataset.p, now = two(k);
+  // A third answer takes the place of the second.
+  marks[k.kind] = (now.includes(p) ? now.filter(x => x !== p) : [...now.slice(0, 1), p]).join("+");
   try { localStorage.setItem(KEY, JSON.stringify(marks)); } catch (e) {}
-  b.parentNode.querySelectorAll("button").forEach(o => o.setAttribute("aria-pressed", of(k) === o.dataset.p)); state();
+  b.parentNode.querySelectorAll("button").forEach(o => { o.setAttribute("aria-pressed", has(k, o.dataset.p)); o.innerHTML = label(k, o.dataset.p, P[o.dataset.p][0]); }); state();
 };
 $("copy").onclick = async () => {
   const text = "Plans of decks\n" + K.filter(of).map(k => `${k.kind} = ${of(k)}`).join("\n");

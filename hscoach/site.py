@@ -134,7 +134,10 @@ def update(data_dir, say=print, get=fetch, wait=time.sleep, today=None):
                 say(f"  no deck code found: {title}")
     except Refused as e:
         refused = str(e)
-    new = save(data_dir, found)
+    known_decks = {frozenset(d.cards.items()) for d in DeckFile(data_dir).load(days=None)}
+    fresh_decks = {frozenset(d.cards.items()) for d in map(decode, found)} - known_decks
+    save(data_dir, found)                       # one deck can have several codes: count the decks
+    new = len(fresh_decks)
     state = {"day": today, "links": (done + state["links"])[:2000]}
     Path(data_dir).mkdir(parents=True, exist_ok=True)
     _state(data_dir).write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")

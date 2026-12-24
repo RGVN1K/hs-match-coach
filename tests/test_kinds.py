@@ -64,3 +64,14 @@ def test_kinds_with_the_same_plan_add_up():
     assert kinds.plan_chances([("D", 1.0)], plans) == [] == kinds.plan_chances([], plans)
     text = kinds.report(LISTS * 2, {"Egg Mage": "condition", "Ice Mage": "outlast"})
     assert "What it wants" in text and "Always saying" in text
+
+
+def test_a_deck_can_win_in_two_ways(tmp_path):
+    text = "Plans of decks\nAzalina Priest = board+outlast\nChef Druid = hit\nOdd Deck = hit+fly\nThree = hit+board+outlast\nWrong = fly"
+    plans = kinds.read_plans(text)
+    assert plans == {"Azalina Priest": "board+outlast", "Chef Druid": "hit", "Odd Deck": "hit", "Three": "hit+board"}
+    kinds.save_plans(tmp_path, plans)
+    assert kinds.load_plans(tmp_path) == plans
+    assert kinds.say("board+outlast") == "Wins with the board or outlasts me" and kinds.say("") == ""
+    assert kinds.plan_chances([("Azalina Priest", .7), ("Chef Druid", .3)], plans) == [
+        ("Wins with the board", .7), ("Outlasts me", .7), ("Hits my hero", .3)]

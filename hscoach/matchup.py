@@ -20,7 +20,7 @@ from .plans import PLANS as MINE
 from .plans import _key, plan_of
 
 # What my own decks want, in the words used for theirs (kinds.PLANS).
-WANTS = {"lost-city": "outlast", "rafaam": "condition", "chef": "hit", "azalina": "board", "manastorm": "board", "moragg": "board"}
+WANTS = {"lost-city": "outlast", "rafaam": "condition", "chef": "hit", "azalina": "board+outlast", "manastorm": "board", "moragg": "board"}
 DAYS = 100          # older matches were played with other sets
 ENOUGH = 5          # matches before a middle value means anything
 SURE = 0.6
@@ -124,7 +124,7 @@ def history(entries, lists, wants):
         found = archetypes(past, e["opp"], set(e["cards"]))
         plan = kinds.plan_chances(found, wants)
         out.append(dict(e, kind=found[0][0] if found and found[0][1] >= SURE else "",
-                        plan=plan[0][0] if plan and plan[0][1] >= SURE else ""))
+                        plan=[name for name, chance in plan[:2] if chance >= SURE]))
     return out
 
 
@@ -133,6 +133,7 @@ class Side:
 
     def __init__(self, name, lists, want=""):
         self.name, self.want, self.size = name, want, len(lists)
+        self.wants = kinds.both(want)              # one plan or two, the main one first
         self.can, self.names = deck_text.profile(lists)
 
     def __getitem__(self, what):
@@ -165,12 +166,13 @@ def points(mine, theirs, past=()):
     `mine` may be None when my deck is in no list. Then only their side is told."""
     out = []
     add = lambda weight, title, text: out.append((weight, title, text))
-    they_hit, they_board = theirs.want == "hit", theirs.want == "board"
-    i_attack = mine is None or mine.want in ("board", "hit")
+    they_hit, they_board = "hit" in theirs.wants, "board" in theirs.wants
+    mine_is = lambda *plans: mine is not None and any(p in mine.wants for p in plans)
+    i_attack = mine is None or mine_is("board", "hit")
     more = round(mine["health"] - theirs["health"]) if mine else round(30 - theirs["health"])
     if more > 0:
         plan = kinds.PLANS["hit" if they_hit else "board"][0]
-        took = [e["last"] for e in past if e["last"] and e["plan"] == plan]
+        took = [e["last"] for e in past if e["last"] and plan in e["plan"]]
         text = f"I start with {round(mine['health'])} Health, {more} more than they do."
         if len(took) >= ENOUGH and (they_hit or they_board):
             decks = "decks that hit my hero" if they_hit else "decks that win with the board"
@@ -178,23 +180,23 @@ def points(mine, theirs, past=()):
                      f" (middle value). So that is about how much longer I have to find an answer.")
         add(9 if they_hit else 7 if they_board else 3, f"{more} more Health", text)
     elif more < 0:
-        add(8 if mine and mine.want == "hit" else 5, f"They have {-more} more Health",
+        add(8 if mine_is("hit") else 5, f"They have {-more} more Health",
             f"They start with {round(theirs['health'])} Health, so killing them takes {-more} more damage.")
     if theirs["burn"] >= 3:
         add(8 if they_hit else 4 if theirs["burn points"] >= 15 else 1, "Damage from their hand",
             f"{_count(theirs['burn']).capitalize()} can hit my hero in the turn they are played, up to {round(theirs['burn points'])} damage "
             f"together. A clear board does not stop those. Most: {theirs.best('burn', deck_text.burn)}.")
     if i_attack and theirs["clear"] >= 1:
-        add(8 if mine is None or mine.want == "board" else 6, "Their board clears",
+        add(8 if mine is None or mine_is("board") else 6, "Their board clears",
             f"They run {_that(theirs['clear'], 'hit')} all my minions: {theirs.best('clear')}. {_drawn(theirs, 'clear')} "
             "Minions that are still in my hand survive it.")
     elif i_attack:
         add(5, "No board clear", "No list of this deck runs a card that hits all my minions.")
-    if theirs["takes"] >= 1.5 and (mine is None or mine.want in ("board", "condition")):
+    if theirs["takes"] >= 1.5 and (mine is None or mine_is("board", "condition")):
         add(6, "They take a minion out for good", f"{_count(theirs['takes']).capitalize()} silence, transform or take a minion, "
             f"so a Deathrattle or a big minion can be lost without its effect: {theirs.best('takes')}.")
     if theirs["life points"] >= 10 and i_attack:
-        add(7 if mine and mine.want == "hit" else 3, "They get health back",
+        add(7 if mine_is("hit") else 3, "They get health back",
             f"{_count(theirs['life']).capitalize()} give up to {round(theirs['life points'])} Health or Armor together. "
             f"Most: {theirs.best('life', deck_text.life)}.")
     if mine and (they_hit or they_board):
@@ -215,9 +217,9 @@ def points(mine, theirs, past=()):
 def record(past, mine, theirs):
     """[(what, won, played, middle length)] from narrow to wide, only rows that have matches."""
     of = [e for e in past if e["mine"] == mine] if mine else []
-    plan = kinds.PLANS[theirs.want][0] if theirs and theirs.want else None
+    plan = kinds.PLANS[theirs.wants[0]][0] if theirs and theirs.wants else None        # its main way to win
     rows = [("this deck of mine against this kind of deck", [e for e in of if theirs and e["kind"] == theirs.name]),
-            (f"this deck of mine against all that want the same (\"{plan}\")", [e for e in of if plan and e["plan"] == plan]),
+            (f"this deck of mine against all that want the same (\"{plan}\")", [e for e in of if plan and plan in e["plan"]]),
             ("all my decks against this kind of deck", [e for e in past if theirs and e["kind"] == theirs.name])]
     return [(what, sum(e["won"] for e in some), len(some), median(e["turns"] for e in some)) for what, some in rows if some]
 
@@ -243,7 +245,7 @@ def about(match, halves, lists, wants, entries):
     past = [e for e in history({k: e for k, e in dict(entries).items() if k != now[0]}, lists, wants)]
     clock = _clock(now[1], past, theirs.name, halves)
     facts = ([clock] if clock else []) + points(mine, theirs, past)
-    return dict(kind=theirs.name, lists=theirs.size, want=kinds.PLANS[theirs.want][0] if theirs.want else "",
+    return dict(kind=theirs.name, lists=theirs.size, want=kinds.say(theirs.want),
                 points=[dict(title=t, text=x) for t, x in facts[:4]],
                 record=[dict(what=w, won=a, of=n, turns=t) for w, a, n, t in record(past, this["mine"], theirs)])
 
@@ -267,7 +269,7 @@ def save_page(data_dir, lists):
     decks = []
     for i, (k, s) in enumerate(zip(order, sides)):
         rows = {r: dict(n=round(s[r], 1), cards=[n for n, x, _ in s.names[r] if x >= .5][:8]) for r in deck_text.ROLES}
-        decks.append(dict(name=s.name, cls=nice.get(k[0], k[0].title()), lists=s.size, want=s.want, mine=bool(keys[i]),
+        decks.append(dict(name=s.name, cls=nice.get(k[0], k[0].title()), lists=s.size, want=kinds.say(s.want), mine=bool(keys[i]),
                           health=round(s["health"]), cost=round(s["cost"], 1), burn=round(s["burn points"]), life=round(s["life points"]),
                           rows=rows, near=near.get(i, []), marks=[c for c, *_ in kinds.signature(k, groups, 4)]))
     pairs = [[[list(p) for p in points(a, b, past)] for b in sides] for a in sides]

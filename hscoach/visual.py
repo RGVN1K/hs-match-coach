@@ -58,7 +58,7 @@ def _turn(match, turn, snapshot, lethal, guess, wanted=None):
         data["guesses"] = [{"name": n, "chance": p, "came": t} for n, p, t in guess.cards]
         data["unfamiliar"] = guess.unfamiliar
         plan = plan_chances(guess.kinds, wanted or {})
-        data["plan"] = dict(name=plan[0][0], chance=plan[0][1]) if plan and plan[0][1] >= SURE_PLAN else None
+        data["plan"] = [dict(name=n, chance=p) for n, p in plan[:2] if p >= SURE_PLAN]
         data["kinds"] = [{"name": n, "chance": p} for n, p in guess.kinds if p >= .1]
     if lethal:
         hits, before = split_plan(lethal.plan)

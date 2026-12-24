@@ -438,7 +438,7 @@ class LiveMatch:
             out["attention"] = dict(self.attention(guesser), answers=answers.chance_to_draw(deck))
             out["kinds"] = guesser.kinds(self.format, out["enemy_class"], seen)
             out["tells"] = guesser.tells(self.format, out["enemy_class"], out["kinds"], seen)
-            out["wants"] = kinds.plan_chances(out["kinds"], guesser.plans)
+            out["wants"] = kinds.plan_chances(out["kinds"], guesser.plans)[:2]
             out["closest"] = guesser.closest_list(self.format, out["enemy_class"], seen & set(guesser.costs))
         return out
 
